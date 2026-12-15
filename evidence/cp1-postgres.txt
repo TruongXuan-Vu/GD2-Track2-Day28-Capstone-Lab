@@ -1,0 +1,66 @@
+# CP1 · Postgres (phần Dữ liệu) — chạy lúc 2026-12-15T09:46:00Z
+
+## pg_isready
+/var/run/postgresql:5432 - accepting connections
+                             List of installed extensions
+  Name   | Version |   Schema   |                     Description                      
+---------+---------+------------+------------------------------------------------------
+ plpgsql | 1.0     | pg_catalog | PL/pgSQL procedural language
+ vector  | 0.8.7   | public     | vector data type and ivfflat and hnsw access methods
+(2 rows)
+
+ wal_level 
+-----------
+ logical
+(1 row)
+
+      pubname      | schemaname |    tablename    |                                attnames                                | rowfilter 
+-------------------+------------+-----------------+------------------------------------------------------------------------+-----------
+ day28_publication | crm        | accounts        | {id,display_name,region,segment,status,credit_vnd,updated_at}          | 
+ day28_publication | erp        | orders          | {id,account_id,amount_vnd,status,updated_at}                           | 
+ day28_publication | erp        | credit_requests | {id,account_id,requested_vnd,reason,status,idempotency_key,updated_at} | 
+(3 rows)
+
+ datname  |    owner    
+----------+-------------
+ agent    | agent_state
+ airflow  | airflow
+ capstone | postgres
+ langfuse | langfuse
+ litellm  | litellm
+(5 rows)
+
+   rolname   | rolreplication 
+-------------+----------------
+ agent_app   | f
+ agent_state | f
+ airflow     | f
+ cdc         | t
+ ingest      | f
+ langfuse    | f
+ litellm     | f
+(7 rows)
+
+## Phân quyền (mỗi lệnh chạy trong transaction rồi ROLLBACK)
+### agent_app SELECT crm.accounts (mong đợi: được)
+200
+### agent_app INSERT erp.credit_requests ON CONFLICT (mong đợi: được)
+INSERT 0 1
+### agent_app UPDATE erp.credit_requests (mong đợi: bị chặn)
+ERROR:  permission denied for table credit_requests
+### agent_app UPDATE crm.accounts (mong đợi: bị chặn)
+ERROR:  permission denied for table accounts
+### cdc SELECT erp.orders (mong đợi: được)
+2000
+### cdc INSERT crm.accounts (mong đợi: bị chặn)
+ERROR:  permission denied for table accounts
+### ingest INSERT serving.account_features (mong đợi: được)
+INSERT 0 1
+### ingest SELECT crm.accounts (mong đợi: bị chặn)
+ERROR:  permission denied for schema crm
+### xóa khách có đơn, ON DELETE CASCADE (mong đợi: được)
+DELETE 1
+### credit sme vượt trần 400tr (mong đợi: Postgres nhận, contract Silver sẽ bắt)
+UPDATE 1
+### cdc kết nối DB airflow (mong đợi: bị chặn)
+DETAIL:  User does not have CONNECT privilege.

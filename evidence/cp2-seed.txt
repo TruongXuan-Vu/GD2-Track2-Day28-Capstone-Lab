@@ -1,0 +1,26 @@
+# CP2 · Bộ sinh dữ liệu xác định — chạy lúc 2026-12-15T09:46:07Z
+
+## Tự kiểm (đủ số dòng, trần phân khúc, bội 1 triệu, 8 vùng, cùng seed -> cùng bytes)
+OK
+
+## Hai lần sinh cùng seed=28
+data/generated/run1.sql seed=28 sha256=ccad9f1581c9cd09a75396fa746dbd7f1432b6a5bb47abcf4f9c874d5f594656
+data/generated/run2.sql seed=28 sha256=ccad9f1581c9cd09a75396fa746dbd7f1432b6a5bb47abcf4f9c874d5f594656
+cmp: hai file giống hệt từng byte
+
+## Seed khác (29) -> dữ liệu khác
+data/generated/run3.sql seed=29 sha256=af0b068b555ce645de5ac351be46c2928b1d2e5cd9d061f0b3770b49ac70f465
+
+## Số dòng sau khi nạp vào Postgres
+ accounts | orders | credit_requests 
+----------+--------+-----------------
+      200 |   2000 |             300
+(1 row)
+
+  segment   | count | max_credit 
+------------+-------+------------
+ enterprise |    25 | 9190000000
+ mid        |    66 | 1990000000
+ sme        |   109 |  400000000
+(3 rows)
+
