@@ -1,0 +1,30 @@
+UTC: 2026-12-15T13:39:59.850659+00:00
+Scope: offline unit tests. HTTP/range/inference session stubs are synthetic.
+
+test_batch_size_checked (test_models.ModelsTests.test_batch_size_checked) ... ok
+test_disconnected_gateway_has_retryable_sanitized_error (test_models.ModelsTests.test_disconnected_gateway_has_retryable_sanitized_error) ... ok
+test_download_uses_shared_revision_and_records_checksums (test_models.ModelsTests.test_download_uses_shared_revision_and_records_checksums) ... ok
+test_embedding_contract (test_models.ModelsTests.test_embedding_contract) ... ok
+test_embedding_network_and_offline_weights (test_models.ModelsTests.test_embedding_network_and_offline_weights) ... ok
+test_gateway_sends_unicode_json_and_authorization (test_models.ModelsTests.test_gateway_sends_unicode_json_and_authorization) ... ok
+test_http_error_does_not_leak_body_or_key (test_models.ModelsTests.test_http_error_does_not_leak_body_or_key) ... ok
+test_init_preserves_secrets_and_team_settings (test_models.ModelsTests.test_init_preserves_secrets_and_team_settings) ... ok
+test_light_override_preserves_embedding_contract (test_models.ModelsTests.test_light_override_preserves_embedding_contract) ... ok
+test_observability_override_routes_match (test_models.ModelsTests.test_observability_override_routes_match) ... ok
+test_reject_invalid_vectors_and_indices (test_models.ModelsTests.test_reject_invalid_vectors_and_indices) ... ok
+test_secret_file_never_overwritten (test_models.ModelsTests.test_secret_file_never_overwritten) ... ok
+test_service_keys_budget_and_idempotency (test_models.ModelsTests.test_service_keys_budget_and_idempotency) ... ok
+test_start_requires_credentials_before_docker (test_models.ModelsTests.test_start_requires_credentials_before_docker) ... ok
+test_yaml_routes_and_embedding_cost (test_models.ModelsTests.test_yaml_routes_and_embedding_cost) ... ok
+test_git_blob_and_lfs_digest_validation (test_models_download.ArtifactIntegrityTests.test_git_blob_and_lfs_digest_validation) ... ok
+test_range_assembly_resume_and_complete_tls_body (test_models_download.ArtifactIntegrityTests.test_range_assembly_resume_and_complete_tls_body) ... ok
+test_wrong_content_range_is_rejected (test_models_download.ArtifactIntegrityTests.test_wrong_content_range_is_rejected) ... ok
+test_input_validation (test_models_light.LightweightEmbeddingTests.test_input_validation) ... ok
+test_masked_mean_pooling_and_unit_normalization (test_models_light.LightweightEmbeddingTests.test_masked_mean_pooling_and_unit_normalization) ... ok
+test_openai_contract_with_synthetic_session (test_models_light.LightweightEmbeddingTests.test_openai_contract_with_synthetic_session) ... ok
+test_reject_invalid_output_shapes (test_models_light.LightweightEmbeddingTests.test_reject_invalid_output_shapes) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.328s
+
+OK

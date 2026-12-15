@@ -2,7 +2,7 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-> Đã bổ sung **phần 3 · Mô hình**: Compose cho LiteLLM/vLLM và phương án ONNX CPU nhẹ cho máy ít RAM, script tải model/cấp virtual key/kiểm chứng và báo cáo cá nhân. Xem [hướng dẫn chạy phần mô hình](docs/MODELS.md) và [báo cáo](submission/REPORT.md). Các mặt phẳng khác vẫn là đặc tả để nhóm triển khai, chưa phải hệ thống 22 container hoàn chỉnh.
+> **Phần 3 · Mô hình đã chạy và kiểm thử thật**: LiteLLM + embedding ONNX CPU nhẹ + Postgres đều healthy; 22/22 offline, 12/12 API live qua gateway trong hai lượt, 7/7 runtime, batch 16 và startup idempotent đều đạt. Xem [hướng dẫn chạy trong 10 bước](docs/MODELS.md) và [báo cáo/evidence](submission/REPORT.md). Các mặt phẳng còn lại cần nhóm tích hợp để hoàn thành hệ thống 22 container.
 
 ## Bài toán
 

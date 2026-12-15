@@ -1,80 +1,115 @@
 # Báo cáo phần 3 · Mô hình
 
-Người thực hiện: tài khoản GitHub **hoangnguyenai**, Git email **hoangnguyenlam.work@gmail.com**. Ngày thực hiện: 15/12/2026. Họ tên đầy đủ và MSSV chưa được cung cấp; cần nhóm bổ sung khi nộp. Báo cáo này theo 11 mục của REPORT_TEMPLATE.md nhưng chỉ ghi phạm vi được phân công: ô **3 · Mô hình**. Không đại diện kết quả nghiệm thu toàn nhóm.
+Người thực hiện: **hoangnguyenai**, email Git **hoangnguyenlam.work@gmail.com**. Ngày nghiệm thu: **15/12/2026**. Họ tên đầy đủ/MSSV chưa được cung cấp, giữ trường này để nhóm bổ sung. Phạm vi: ô **3 · Mô hình** trong sơ đồ phân công.
 
-## 1. Tổng quan
+**Kết quả:** stack CPU nhẹ đã chạy thật, ba container healthy; **22/22 kiểm thử offline**, **12/12 kiểm tra API qua LiteLLM trong hai lượt**, **7/7 kiểm tra runtime**, batch embedding 16 văn bản và khởi động idempotent đều đạt. Báo cáo này nghiệm thu phần mô hình, không thay báo cáo toàn hệ thống 22 container.
 
-Triển khai hai tuyến qua LiteLLM: `llm` đến API chat của nhà cung cấp, `embed` đến vLLM CPU chạy `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` đa ngôn ngữ, vector 384 chiều. Sơ đồ và hợp đồng bàn giao ở [docs/MODELS.md](../docs/MODELS.md). Pipeline và MCP Knowledge phải gọi cùng alias embedding. Agent/Research dùng key riêng, không có API key provider. Mô hình không có đường ghi trực tiếp vào ERP.
+## 1. Tổng quan và khác biệt kiến trúc
 
-Tag image giữ theo đặc tả: LiteLLM `v1.111.0`, vLLM CPU `v0.35.0`. Model tải trước rồi mount read-only, runtime offline và network `models` nội bộ. Compose riêng cho phát triển có Postgres, khi tích hợp phải bỏ compose phát triển và dùng DB `litellm` của Platform. Langfuse là override bật khi service của nhóm đã sẵn sàng.
+Đã triển khai API chat qua LiteLLM alias `llm` đến OpenRouter/model `openai/gpt-4o-mini`; alias `embed` đến MiniLM đa ngôn ngữ cục bộ, vector **384 chiều**. Agent/Research và Pipeline/MCP Knowledge dùng virtual key riêng. Sơ đồ, hợp đồng API và hướng dẫn ghép stack ở [docs/MODELS.md](../docs/MODELS.md).
 
-## 2. Môi trường thực tế
+Máy chỉ có khoảng 3,69 GiB RAM trong Docker. Người dùng chọn phương án embedding nhẹ được SERVICES.md cho phép: **ONNX Runtime CPU + MiniLM INT8**, giữ endpoint OpenAI `/v1/embeddings`, alias và số chiều. Cấu hình vLLM gốc vẫn được giữ, nhưng chưa chạy trên máy này. ONNX quantization có thể cho vector khác float32; phải dùng cùng backend/revision cho tài liệu và truy vấn, re-index Qdrant khi đổi backend.
 
-Workspace trên Windows amd64, Python 3.12, Docker CLI/Engine 29.9.3, Docker Desktop 4.99.0. Ban đầu Engine chưa chạy; đã khởi động thành công sau khi người dùng điền key. Docker báo 8 CPU và 3.963.269.120 bytes RAM (khoảng 3,69 GiB). Người dùng xác nhận không đủ RAM để tăng lên 8–12 GiB và chọn embedding CPU nhẹ thay vLLM theo ngoại lệ trong SERVICES.md. Đã bổ sung ONNX Runtime CPU, MiniLM INT8 cùng revision (weights 118.453.870 bytes), OpenAI-compatible, alias embed/384 chiều giữ nguyên. Cấu hình vLLM được giữ để nhóm tích hợp trên máy mạnh. `make` chưa có trong PATH; có lệnh Python tương đương. Sandbox không thuộc phần này; không báo cáo đã chạy gVisor/runc.
+Image LiteLLM nhẹ tự build từ **gói PyPI chính thức phiên bản 1.111.0**, kèm Prisma **0.11.0**, libatomic/OpenSSL và client đã generate trong build. Điều này tránh lượt kéo image đầy đủ quá chậm. Postgres phát triển ghim `pgvector/pgvector:0.8.7-pg16`. Khi ghép stack nhóm, bỏ compose phát triển và dùng DB `litellm`/role riêng của Platform.
 
-## 3. Bảng service
+## 2. Môi trường chạy thật
 
-| Service | Cấu hình | mem_limit (giới hạn cấu hình, KHÔNG phải RAM đo) | Trạng thái thực tế |
-|---|---|---|---|
-| vllm-embedding (tên service giữ để tương thích) | VLLM gốc / ONNX INT8 nhẹ, max length 512, alias embed, nội bộ | 5 GiB / 1500 MiB | Chưa chạy container; build ONNX chưa hoàn tất khi tạm dừng |
-| litellm | localhost:28108 → 4000, 2 alias, DB-backed keys | 2 GiB / 1 GiB trong light override | Chưa chạy container |
-| postgres phát triển | pgvector:pg16, DB litellm, không publish | 1 GiB / 512 MiB trong light override | Chưa chạy container |
+Windows amd64; Python 3.12 trên host; Docker Desktop **4.99.0**, Engine **29.9.3**, Linux x86_64, **8 CPU**, **3.963.269.120 bytes RAM** được Docker báo. Không cần GPU. Venv của tiện ích là `.venv-models`.
 
-Chưa có `docker stats`; không sử dụng số liệu tham khảo của đề làm số đo thật.
+Phiên bản runtime lấy trực tiếp từ container: LiteLLM/proxy **1.111.0**, Prisma **0.11.0**; embedding ONNX Runtime **1.22.0**, NumPy **2.2.6**, tokenizers **0.21.1**. Các package còn lại và image ID được lưu ở [trạng thái cuối](../evidence/models-final-state.json). Sandbox/gVisor thuộc phần Agent, chưa được kiểm chứng trong phần này.
 
-## 4. Kiểm thử
+## 3. Service và RAM đo thật
 
-Đã chạy **18/18** kiểm thử offline `tests/test_models*.py`: hợp đồng embedding 384 chiều, từ chối vector lỗi/NaN/zero, batch/index, download theo revision và ghi checksum, khởi tạo không đổi secret, cấp key không tự reset ngân sách, không lộ body HTTP chứa secret, kiểm yêu cầu đầu vào trước khi gọi Docker, cấu hình network/route và light override. Phần ONNX kiểm mean pooling bỏ padding, chuẩn hóa L2, shape, giới hạn input và OpenAI response bằng session tổng hợp. HTTP/model session trong unit test được mock, không phải bằng chứng inference model thật. `docker compose config --quiet` đạt cho cả cấu hình gốc và light; đã kiểm thêm URL DB nội suy đúng trong bộ nhớ, không in secret.
+Snapshot lúc **2026-12-15T13:32:19.955695+00:00** bằng `docker stats --no-stream`:
 
-Kết quả chạy thật của bộ offline và kiểm tra Compose được lưu ở [evidence/models-offline.txt](../evidence/models-offline.txt). Bộ live `python scripts/models.py verify` chỉ ghi JSON evidence sau khi tất cả kiểm tra thành công. Live gồm chat/embedding/function-call protocol qua gateway thật; kết quả tool của protocol probe là tổng hợp và không chứng minh truy cập dữ liệu nghiệp vụ.
+| Service | Trạng thái | RAM thực đo | Giới hạn cấu hình | Cổng host |
+|---|---|---|---|---|
+| postgres | healthy | 79,01 MiB | 512 MiB | không publish |
+| vllm-embedding (backend thực tế ONNX CPU) | healthy | 436,7 MiB | 1500 MiB | không publish |
+| litellm | healthy | 803,8 MiB | 1 GiB | 127.0.0.1:28108 |
 
-Bộ test mở rộng 18 case được lưu riêng ở [evidence/models-light-offline.txt](../evidence/models-light-offline.txt), cùng trạng thái môi trường/lượt thử ở [evidence/models-runtime-attempt.json](../evidence/models-runtime-attempt.json).
+Tổng snapshot khoảng **1,29 GiB**, không phải peak/load benchmark. Cả ba không có cờ OOMKilled tại thời điểm kiểm tra. Một snapshot trước đó khoảng 1,17 GiB được lưu trong [runtime evidence](../evidence/models-runtime-live-20261215T132710348933Z.json); không lấy mem_limit hay số tham khảo của đề làm RAM đo.
 
-Sau khi người dùng điền key: đã thử gọi trực tiếp OpenRouter với model `openai/gpt-4o-mini`, HTTP 200, câu trả lời không rỗng; 17 token input + 11 token output. Bằng chứng [provider probe](../evidence/models-provider-probe-20261215T100553Z.json) chỉ lưu trạng thái/usage, không lưu key/nội dung chat. Đây là kiểm chứng key/model trực tiếp, chưa thay kiểm chứng qua LiteLLM. Chưa chạy 3 lần `make test` toàn nhóm, chưa đạt CP1 đầy đủ hoặc CP7.
+## 4. Kiểm thử và bằng chứng
 
-Sau khi người dùng thay key, request tool calling 512 token vẫn bị HTTP 402. Thông báo provider nêu chỉ còn đủ tối đa 159 token tại thời điểm kiểm tra; vì vậy đã thử [vòng function calling tối giản 32 token/lượt](../evidence/models-provider-tools-20261215T102254Z.json): gọi đúng `describe_dataset`, đối số `crm.accounts`, nhận tool result tổng hợp, trả câu cuối không rỗng với `finish_reason=stop`, HTTP 200. Đây là bằng chứng năng lực protocol trực tiếp của model, không phải MCP hay dữ liệu CRM thật. Người dùng đã chọn **tạm dừng live**, hoàn tất code/báo cáo; các tiến trình tải/build của lượt này đã được dừng. Không giảm mặc định 4096 token của Agent chỉ để vượt lỗi thanh toán của probe.
+| Bộ kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Offline: hợp đồng vector, input, pooling/mask/L2, key idempotence, redaction, YAML, tải range/hash | 22/22 | [offline final](../evidence/models-offline-final.txt) |
+| API qua LiteLLM: auth, aliases, embedding, ngữ nghĩa Việt/Anh, giới hạn model của key, chat, tool roundtrip, metrics | 12/12 mỗi lượt | bảng dưới |
+| Runtime: ba service healthy, read-only/nonroot/mạng nội bộ, thử egress bị chặn, budgets, restart giữ keys, log không chứa secret được quản lý | 7/7 | [runtime](../evidence/models-runtime-live-20261215T132710348933Z.json) |
+| Batch 16 qua alias embed bằng key Pipeline | 16 vector × 384, đạt | [batch live](../evidence/models-batch16-live.json) |
+| Gọi lại up-light và keys trên stack đang chạy | cùng container ID, cùng bốn file key, vẫn xác thực được | [idempotence](../evidence/models-idempotent-startup.json) |
 
-**Cập nhật key cuối cùng:** sau khi người dùng thay key thêm lần nữa, [probe mới nhất](../evidence/models-provider-latest-20261215T102627Z.json) đạt cả chat tiếng Việt và vòng tool calling với output budget 512 token/lượt: HTTP 200, đúng tên/đối số công cụ, câu trả lời cuối hoàn tất (`finish_reason=stop`). Lỗi 402 của key trước không còn xuất hiện trong probe này. Chỉ kiểm tra lại provider; chưa chạy lại tải/build hoặc nghiệm thu gateway/embedding. Tất cả tool result trong probe này vẫn là tổng hợp.
+| Lượt API live | Đạt | Thời gian |
+|---|---|---|
+| [models-live-20261215T132508420088Z.json](../evidence/models-live-20261215T132508420088Z.json) | 12/12 | 18.032 s |
+| [models-live-20261215T133003357160Z.json](../evidence/models-live-20261215T133003357160Z.json) | 12/12 | 14.297 s |
 
-## 5. Bằng chứng dữ liệu
+Cả hai lượt gọi **gateway thật**, provider thật và embedding graph ONNX thật. Key sai trả **401**; key Pipeline/Knowledge không được dùng chat; Agent/Research trả câu tiếng Việt không rỗng với budget output 4096. Tool calling gọi đúng tên/đối số, tiếp nhận tool result và tổng hợp trả lời. **Tool result của probe là tổng hợp**, không chứng minh đọc CRM/MCP thật. Dữ liệu văn bản trong probe ngữ nghĩa/batch cũng là dữ liệu thử.
 
-Không thuộc phần mô hình: CDC replay/delete, contract chặn Gold và lineage cần kết quả từ thành viên Data. Revision đã đối chiếu qua metadata Hugging Face và ghim trong `config/embedding-model.lock.json`: `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`. Đã thử tải thật bản gốc và ONNX nhẹ: cấu hình nhỏ tải được; weights/tokenizer gặp DNS/ReadTimeout. Đã thử transport Xet chính thức nhưng chưa tải đủ trước khi người dùng tạm dừng; chưa có manifest thành công. Script chỉ tạo `models/minilm/model-lock.json` hoặc `models/minilm-onnx/model-lock.json` sau khi tải đủ, ghi revision và checksum từng file. Không thay manifest này bằng bằng chứng Gold.
+Probe ngữ nghĩa xếp chính sách phê duyệt hạn mức đầu tiên: cosine tiếng Việt **0,708791**, tiếng Anh **0,733224**; hai tài liệu không liên quan có điểm thấp hơn. Đây là smoke test đa ngôn ngữ, không phải benchmark chất lượng trên bộ tài liệu nhóm.
 
-## 6. An toàn
+Chưa chạy ba lượt `make test`/10 case Agent toàn nhóm vì các thành phần đó ngoài phần 3. Không ghi nhận CP1 toàn hệ thống hoặc CP7 đã đạt.
 
-Chỉ LiteLLM đọc `.llm.env`; master key không cấp cho ứng dụng. Virtual key agent/research/pipeline/knowledge tách riêng, pipeline/knowledge chỉ được alias embed, ngân sách lifetime. `.env`, `.llm.env`, `.secrets/`, weights và venv được gitignore. vLLM không publish port, chỉ nối mạng nội bộ `models`, weights mount read-only, cấm tải model ở runtime. Healthcheck không chứa key; lỗi provider trong script không in response body; không bật debug và tắt message logging trong LiteLLM.
+## 5. Bằng chứng model và dữ liệu
 
-Linux tạo file bí mật mode 600; Windows cần kiểm NTFS ACL riêng theo tài khoản sử dụng. Ngân sách LiteLLM ghi theo lô, không phải trần thanh toán tuyệt đối khi concurrent; nhóm cần đặt thêm hạn mức ở provider. JWT hai lớp, Qdrant role filter, HITL và prompt injection thuộc Agent/MCP, chưa được xác minh bởi unit test mô hình. Postgres phát triển dùng tài khoản chủ DB, chỉ dùng để chạy riêng, cần role least privilege khi tích hợp.
+Model: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, revision **e8f8c211226b894fcb81acc59f3b34ba3efd5f42**. ONNX INT8 artifact `onnx/model_quint8_avx2.onnx`: **118.453.870 bytes**, SHA256 **98a01d88b7de996cdea58c32ca71208c09968d143798814b2ea09d3439dc334f**.
+
+Tải đủ config/tokenizer/pooling/weights bằng curl IPv4, các đoạn 1 MiB song song, kiểm đúng Content-Range/độ dài rồi đối chiếu hash nguồn Hugging Face chính thức. Các file Git nhỏ kiểm Git blob SHA1; artifact LFS kiểm SHA256. Manifest hoàn thành trong `models/minilm-onnx/model-lock.json`; bản public chứa revision/hash nằm trong runtime evidence. Weights/cache không commit.
+
+Model mount chỉ đọc, runtime không tải từ Internet. Pipeline và MCP Knowledge phải gọi cùng `embed`; Qdrant `docs` dùng 384/cosine. CDC, Gold, replay/delete, data contract và lineage thuộc thành viên Data; chưa có bằng chứng cho các phần đó trong báo cáo này.
+
+## 6. An toàn và phân quyền
+
+Chỉ LiteLLM đọc `.llm.env`; API key provider không cấp cho ứng dụng. Bốn virtual key có models/budget riêng, metadata thực tế lưu trong final-state/runtime evidence:
+
+| Key dùng cho | Aliases | Budget lifetime USD |
+|---|---|---|
+| agent-api | llm, embed | 1,00 |
+| research-agent | llm, embed | 0,50 |
+| pipeline | embed | 0,05 |
+| mcp-knowledge | embed | 0,05 |
+
+Đã xác minh key sai bị từ chối, hai key embedding không được chat, bốn key khác nhau, budget lưu trong DB và giữ nguyên sau restart. Chạy lại `keys` không cấp mới hay tự reset budget. Hạn mức LiteLLM không thay số dư/hạn mức thanh toán tại provider, và spend có thể ghi theo lô.
+
+Embedding chỉ nối mạng `models` có `internal: true`, không publish port, user 65534, root filesystem read-only, model mount read-only, cap_drop ALL, no-new-privileges, tmpfs noexec/nosuid. Thử gọi Internet trong container bị chặn. Cổng gateway chỉ bind loopback. Đã quét log gateway không chứa các secret cục bộ được quản lý. Env/key/weights được gitignore; trên Windows cần bảo vệ NTFS ACL phù hợp, không coi chmod là thay thế ACL.
+
+JWT hai lớp, Qdrant role filter, HITL/idempotency nghiệp vụ và chống prompt injection do Agent/MCP thực thi. Database standalone dùng tài khoản chủ DB chỉ cho phát triển; khi ghép cần role least privilege của Platform.
 
 ## 7. Quan sát
 
-Cấu hình Prometheus callback, đường scrape `/metrics/`; model embed khai báo chi phí 0. Có override `langfuse_otel` với project keys từ môi trường. Chưa có metrics scrape, trace ID, Grafana screenshot hoặc bằng chứng nối traceparent thực tế. Nhóm Observability cần bật override và xác minh bằng request thật; ảnh/trace chỉ bổ sung sau khi chạy thành công.
+Prometheus callback đã bật; endpoint **`/metrics/`** trả metric `litellm_*` trong hai lượt live. Spend của các key được đọc qua endpoint metadata của chính key, không đưa key vào query string hoặc evidence.
+
+Đã cung cấp `compose.models.observability.yaml` và config `langfuse_otel`, SDK Langfuse có trong image nhẹ. Chưa có project/service Langfuse của nhóm nên chưa nghiệm thu trace, traceparent, Grafana hay SLO. Nhóm Quan sát cần ghép project keys và xác minh trace thực tế; không sử dụng callback YAML làm bằng chứng trace đã đến nơi.
 
 ## 8. Chi phí LLM
 
-Các probe thành công có usage được lưu: chat đầu **0,00000915 USD**, 28 token; function calling tối giản hai request tổng **0,00003210 USD**, 157 token; probe key cuối gồm ba request **0,00004035 USD**, 185 token. Tổng chi phí có evidence usage là **0,00008160 USD**, 370 token. Có thêm request chẩn đoán chat rất ngắn không lưu usage, nên đây không phải tổng phí tuyệt đối của phiên, tài khoản hay nhóm. Các request này chưa đi qua gateway nên không nằm trong spend LiteLLM. Sau khi chạy gateway cần đối chiếu spend LiteLLM với dashboard provider. Ngân sách cấu hình: agent-api 1 USD, research-agent 0,5 USD, pipeline/knowledge mỗi bên 0,05 USD; embedding cục bộ có phí token API bằng 0 nhưng vẫn dùng tài nguyên máy.
+Tại snapshot cuối, tổng **spend LiteLLM đã ghi = 0.00019650 USD**: Agent **0,00017820 USD**, Research **0,00001830 USD**, Pipeline/Knowledge **0 USD**. Giá embedding được khai báo 0, phù hợp inference cục bộ; vẫn dùng CPU/RAM/điện.
 
-## 9. Sự cố thực tế và xử lý
+Các probe trực tiếp provider từ lượt trước có usage được lưu tổng **0,00008160 USD**. Tổng hai nguồn ghi nhận là **0,00027810 USD**. Có request chẩn đoán cũ không lưu usage; đây không phải tổng phí tuyệt đối của tài khoản/nhóm hay toàn quá trình. Phí nạp tài khoản không suy ra từ token spend. Khi tích hợp cần đối chiếu thêm dashboard provider và các lần chạy của nhóm.
 
-| Sự cố quan sát được | Nguyên nhân / xử lý |
+## 9. Lỗi thực tế và nguyên nhân/cách sửa
+
+| Lỗi đã gặp | Nguyên nhân và xử lý |
 |---|---|
-| Git từ chối repo do dubious ownership | Owner SID của thư mục khác tài khoản tiến trình; dùng `-c safe.directory=<đúng repo>` cho lệnh cần thiết, không mở trust cho mọi repo |
-| Không ghi được `.git/config` trong sandbox | Metadata Git ở vùng chỉ đọc; cấu hình user.name/email bằng quyền được phê duyệt, thành công |
-| Docker không kết nối named pipe | Engine chưa chạy; đã khởi động Docker Desktop và xác minh có phần Server trong docker version |
-| pip không kết nối được mạng (WinError 10013) | Sandbox chặn socket; chạy cài dependency vào venv bằng quyền được phê duyệt |
-| Không import được `yaml` khi test ban đầu | Dependency chưa cài do lỗi mạng phía trên; bổ sung requirements và cài vào venv trước khi chạy lại |
-| Không có API key chat ban đầu | Người dùng đã điền key vào `.llm.env`; provider probe HTTP 200, không in/lưu key vào evidence |
-| Docker chỉ có 3,69 GiB RAM | Người dùng chọn phương án CPU nhẹ; bổ sung ONNX INT8 thay vLLM, giữ đúng hợp đồng OpenAI embeddings/384 chiều và mạng nội bộ |
-| Weights/tokenizer Hugging Face tải không xong | CDN `us.aws.cdn.hf.co` ReadTimeout; kiểm tra độc lập artifact nhận ReadTimeout sau khoảng 15 giây, dừng retry, giữ download cache cục bộ để thử lại khi mạng ổn định |
-| Key trước trả HTTP 402 cho tool calling 512 token | Số dư tài khoản chỉ đủ output budget nhỏ; hạn mức key không phải credit đã nạp. Probe 32 token/lượt đạt. Sau khi người dùng thay key lần cuối, probe chat/tool calling 512 token cũng đạt; chưa kiểm 4096 token qua gateway |
-| Build ONNX chậm ở bước tải base image | Docker lấy được metadata Python, nhưng các layer chỉ tải vài MiB sau hơn 450 giây; chưa tới bước pip/install app khi dừng theo yêu cầu người dùng |
+| Git dubious ownership / không ghi config trong sandbox | SID owner khác tài khoản tiến trình; dùng safe.directory đúng repo và quyền ghi metadata được phê duyệt, cấu hình user/email thành công |
+| Docker không có named pipe | Engine chưa chạy; bật Docker Desktop và kiểm phần Server trước khi build |
+| pip WinError 10013, thiếu yaml | Socket bị sandbox chặn; cài requirements vào venv qua quyền mạng được phê duyệt |
+| Hugging Face DNS/ReadTimeout, TLS đóng giữa transfer | Lượt tải dài không ổn định; chuyển curl IPv4, range 1 MiB với retry/query riêng, resume các đoạn đủ rồi kiểm hash toàn file; đã tải hoàn tất |
+| Image đầy đủ/base layer tải rất chậm | Tận dụng cache/mirror Python đã kiểm cùng image; build gateway bằng gói PyPI chính thức cùng phiên bản, dùng image Postgres 16 đã có |
+| Docker báo mount path noexec không tuyệt đối | YAML inline list tách chuỗi tmpfs theo dấu phẩy; quote toàn chuỗi `/tmp:size=64m,noexec,nosuid`, thêm regression assertion |
+| LiteLLM không tạo DB vì thiếu Prisma CLI | Proxy extras cơ bản chưa kèm CLI; thêm Prisma và generate client trong image |
+| Node/Prisma thiếu libatomic.so.1 | Python slim thiếu thư viện hệ thống; cài libatomic1/OpenSSL trong build |
+| Prisma 0.15 không có prisma.builder | API client không khớp LiteLLM; đối chiếu wheel, ghim 0.11.0 và kiểm import builder sau generate |
+| Key cũ chat ngắn được nhưng tool request 512 token bị 402 | Số dư không đủ output reservation, khác với hạn mức key. Người dùng thay key; key cuối đã qua request 4096 và hai lượt kiểm thử gateway |
+| RemoteDisconnected trong lúc gateway chưa ready | Chuẩn hóa ConnectionError thành lỗi retry an toàn; chờ liveness/health, không in response/credential vào lỗi |
 
-## 10. Hạn chế và phần cần xác minh khi tích hợp
+## 10. Giới hạn và bàn giao
 
-Đã có Docker Engine và key cuối đã qua chat/tool calling trực tiếp với budget 512 token. Người dùng đã chọn tạm dừng toàn bộ live; sau đó chỉ kiểm tra riêng key thay mới. Còn cần tải đủ model/image để kiểm chứng gateway và embedding end-to-end; lượt tải/build đã dừng, không có container được nghiệm thu. Việc tải Hugging Face gặp DNS/ReadTimeout, image Docker tải layer rất chậm; đã thử Xet và chuyển sang model ONNX INT8 nhỏ hơn theo lựa chọn người dùng. Chưa xác minh RAM thực đo, startup latency, chất lượng truy hồi tiếng Việt, spend gateway, Langfuse hoặc semantic search trên bộ chính sách của nhóm. Chưa có bộ dữ liệu/MCP/Agent để chạy 10 case chấp nhận. Các mục này là bước nghiệm thu còn lại, không được tính đã đạt từ YAML/unit test.
+Phần 3 CPU nhẹ đã nghiệm thu trên máy hiện tại. Chưa kiểm tải lớn, soak test dài hạn, máy ARM64 hoặc profile vLLM gốc. Chưa benchmark truy hồi trên 40+ tài liệu của nhóm; smoke test dùng đoạn thử. Langfuse/Agent/MCP/CDC/Gold và bộ chấp nhận toàn nhóm cần thành viên phụ trách tích hợp.
 
-Bàn giao đầy đủ mã cấu hình, CLI, kiểm thử offline/live, hướng dẫn chạy độc lập và ghép stack ở docs/MODELS.md. Không thực hiện thay phần việc của các thành viên khác. Báo cáo nhóm cuối cùng cần bổ sung số đo thật, ảnh Grafana, trace Langfuse và 3 lần `make test` từ máy tích hợp.
+Thư mục `models/` nặng và các env/key không nằm trong Git: máy clone cần tải model rồi điền key của chính mình. Hướng dẫn khởi động từ máy trống trong 10 bước và hợp đồng bàn giao nằm ở docs/MODELS.md. Stack đang chạy tại `http://127.0.0.1:28108`; `stop` giữ volume/budget để chạy lại.
 
 ## 11. Đóng góp
 
-Tài khoản **hoangnguyenai** phụ trách toàn bộ thay đổi phần 3: Compose LiteLLM/vLLM và DB phát triển, config route/metrics/tracing, init env, download model với revision/checksum, cấp keys/ngân sách, smoke test live, unit test, hướng dẫn tích hợp và báo cáo này. Commit dùng message tiếng Anh; xem lịch sử Git để đối chiếu. Không khai nhận review/PR hay đóng góp của người khác khi chưa có dữ liệu thực tế.
+Tài khoản **hoangnguyenai** phụ trách phần 3 một mình theo phân công: cấu hình LiteLLM/vLLM gốc và ONNX CPU nhẹ, image gateway, tải model/checksum/resume, virtual key/budget, kiểm thử offline/live/runtime/restart/idempotence/batch, tài liệu tích hợp và báo cáo này. Commit dùng message tiếng Anh trên nhánh `codex/models-section-3`. Không khai nhận PR/review hay đóng góp người khác khi chưa có dữ liệu.

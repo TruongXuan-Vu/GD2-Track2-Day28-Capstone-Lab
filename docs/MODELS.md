@@ -7,34 +7,42 @@ flowchart LR
     A[Agent / Research] -->|alias llm + virtual key| L[LiteLLM :4000]
     L -->|API key chỉ ở LiteLLM| C[OpenRouter / OpenAI / Anthropic]
     P[Pipeline / MCP Knowledge] -->|alias embed + virtual key| L
-    L -->|mạng models nội bộ| V[vLLM CPU · MiniLM 384 chiều]
-    M[models/minilm · mount chỉ đọc] --> V
+    L -->|mạng models nội bộ| V[ONNX CPU / vLLM · MiniLM 384 chiều]
+    M[Model tải sẵn · mount chỉ đọc] --> V
     L --> DB[(Postgres · litellm)]
     L --> O[Prometheus / Langfuse tùy chọn]
 ```
 
-## Chạy riêng trên Windows / Linux (8 bước)
+## Chạy bản CPU nhẹ từ máy trống (10 bước)
 
-Python 3.11+, Docker Compose v2; Docker Engine phải đang chạy, cấp tối thiểu khoảng 8 GiB RAM cho riêng stack này. Chạy từ thư mục gốc repo. Không cần `make` trên Windows.
-
-**Máy ít RAM:** người thực hiện chọn phương án ONNX CPU nhẹ vì Docker thực tế chỉ được cấp 3,69 GiB RAM. Giữ vLLM làm cấu hình gốc để nhóm tích hợp trên máy mạnh; trên máy này thay bước 5 bằng `.venv-models\Scripts\python scripts/models.py download-light`, bước 6 bằng `python scripts/models.py up-light`. Các bước cấp key/verify giữ nguyên. Lệnh này thêm `compose.models.light.yaml`, tự build server OpenAI-compatible dùng MiniLM ONNX INT8 `onnx/model_quint8_avx2.onnx` (weights 118.453.870 bytes), vẫn service DNS `vllm-embedding:8000`, alias `embed`, 384 chiều, pooling mean theo attention mask và chuẩn hóa L2. Giới hạn cấu hình: embedding 1500 MiB, LiteLLM 1 GiB, Postgres 512 MiB; đây là giới hạn, chưa phải số đo RAM. Không tải image vLLM khi dùng `up-light`.
-
-ONNX chạy `CPUExecutionProvider`, một luồng, xử lý tuần tự từng văn bản để hạn chế peak RAM; input tối đa batch 16, tối đa 512 token mỗi văn bản, dài hơn trả 422 để caller chia chunk. Model được tải trước/mount read-only, runtime không tải từ mạng. Chỉ LiteLLM nối tới service này trên network `models` nội bộ. Quantization có thể làm vector khác bản float32, nên toàn nhóm phải dùng cùng backend/revision cho tài liệu và truy vấn; thay backend phải re-index Qdrant. Khi ghép stack nhóm có thể thêm light override cuối lệnh compose, sau compose mô hình và DB của Platform. Không lấy mức RAM cấu hình làm bằng chứng đã chạy được: phải xem kết quả `verify` và `docker stats`.
+Điều kiện: Python 3.11+, Docker Desktop/Compose v2 đang chạy, curl có trong PATH, Internet để tải lần đầu. Bản nhẹ đã được nghiệm thu trên Docker Linux amd64, 8 CPU và 3,69 GiB RAM. Chạy từ gốc repo; Windows không cần make. Linux thay `.venv-models\Scripts\python` bằng `.venv-models/bin/python`.
 
 1. `python -m venv .venv-models`
-2. Windows: `.venv-models\Scripts\python -m pip install -r requirements-models.txt` (Linux dùng `.venv-models/bin/python`).
-3. `python scripts/models.py init`
-4. Mở `.llm.env` và điền `LLM_MODEL` cùng `LLM_API_KEY` của bạn. Mặc định mẫu `openrouter/openai/gpt-4o-mini`; có thể dùng `openai/gpt-4o-mini` hoặc model khác có tool calling, tiếng Việt và context >= 32k. Kiểm tra model còn được nhà cung cấp hỗ trợ trước khi chạy. Không gửi key vào chat hay commit.
-5. `.venv-models\Scripts\python scripts/models.py download` (Linux đổi đường dẫn Python tương ứng).
-6. `python scripts/models.py up`
-7. `python scripts/models.py keys`
-8. `python scripts/models.py verify`
+2. `.venv-models\Scripts\python -m pip install -r requirements-models.txt -r services/embedding/requirements.txt`
+3. `.venv-models\Scripts\python scripts/models.py init`
+4. Mở `.llm.env`, điền `LLM_MODEL` và `LLM_API_KEY`. Model đã kiểm chứng: `openrouter/openai/gpt-4o-mini`. Tài khoản provider cần đủ credit cho request output budget 4096. Khi đổi model, chọn model có tools, tiếng Việt, context >=32k rồi chạy lại kiểm thử.
+5. `.venv-models\Scripts\python scripts/models.py download-light-curl`
+6. `.venv-models\Scripts\python scripts/models.py up-light`
+7. `.venv-models\Scripts\python scripts/models.py keys`
+8. `.venv-models\Scripts\python scripts/models.py verify`
+9. `.venv-models\Scripts\python scripts/verify_models_runtime.py`
+10. `.venv-models\Scripts\python -m unittest discover -s tests -p "test_models*.py" -v`
 
-`status` và `stop` là subcommand của cùng script; `stop` giữ nguyên volume và ngân sách. Khi đã kích hoạt venv, dùng các target `make models`, `models-up`, `models-keys`, `models-verify`, `models-test`. Makefile chỉ bao phủ phần mô hình; nhóm cần bổ sung `make up/test/verify` toàn hệ thống khi tích hợp, không thay bộ chấp nhận bằng smoke test này.
+Bước 9 chủ động restart **chỉ LiteLLM** để thử persistence, rồi chờ healthy và xác minh key/embedding. Bộ test dùng request thật, có phí API chat; không đưa key vào command line hay evidence. Health công khai: `http://127.0.0.1:28108/health/liveliness`.
+
+`up-light` thêm `compose.models.light.yaml`: ONNX Runtime CPU chạy `onnx/model_quint8_avx2.onnx` (weights 118.453.870 bytes), alias `embed`, 384 chiều; service DNS vẫn `vllm-embedding:8000` để nhóm không phải đổi client. Mean pooling dùng attention mask rồi L2-normalize; `CPUExecutionProvider`, một luồng và xử lý từng văn bản tuần tự để giữ peak RAM thấp. API nhận batch 1–16, tối đa 512 token/văn bản; dài hơn trả 422 để caller chia chunk, không cắt ngầm.
+
+Gateway nhẹ build từ **gói PyPI chính thức LiteLLM 1.111.0**, kèm Prisma **0.11.0** (có `prisma.builder` mà proxy dùng), libatomic/OpenSSL và client đã generate trong image. Postgres ghim `pgvector/pgvector:0.8.7-pg16`. Giới hạn: embedding 1500 MiB, LiteLLM 1 GiB, Postgres 512 MiB. RAM đo thật sau các test khoảng **1,29 GiB tổng ba container** tại snapshot trong `evidence/models-final-state.json`; không phải peak tải lớn.
+
+Đã đạt **22/22 offline**, **12/12 API live trong hai lượt**, **7/7 runtime**, batch 16 và startup idempotent. Xem [báo cáo và các link evidence](../submission/REPORT.md). Nội dung/tool result của probe là tổng hợp; graph embedding và provider được gọi thật.
+
+Profile vLLM gốc vẫn có trong `compose.models.yaml`, dành cho máy mạnh hơn: thay `download-light-curl` bằng `download`, thay `up-light` bằng `up`. Profile này chưa được chạy trên máy 4 GB. ONNX quantization có thể cho vector khác float32: dùng cùng backend/revision cho tài liệu và truy vấn, re-index Qdrant khi đổi backend. Khi ghép stack nhóm, đặt light override sau compose mô hình và dùng DB của Platform, bỏ compose phát triển.
+
+`status` và `stop` là subcommand của cùng script; `stop` giữ nguyên volume và ngân sách. Khi đã kích hoạt venv, dùng các target `make models`, `models-light`, `models-up-light`, `models-keys`, `models-verify`, `models-runtime-verify`, `models-test`. Makefile chỉ bao phủ phần mô hình; nhóm cần bổ sung `make up/test/verify` toàn hệ thống khi tích hợp, không thay bộ chấp nhận bằng smoke test này.
 
 `init` giữ bí mật cũ, chỉ sinh giá trị còn thiếu. `.env` chứa master key và mật khẩu DB; `.llm.env` chỉ LiteLLM đọc. Linux tạo file mới mode 600; trên Windows cần giới hạn ACL các file bí mật cho tài khoản đang sử dụng (vd. Properties → Security), vì `chmod` không thay thế NTFS ACL. Các file này, model nặng và `.secrets/` đều gitignore. Không chạy `docker compose config` rồi lưu toàn bộ đầu ra: nó có thể hiển thị secret đã nội suy.
 
-Tải model lần đầu cần Internet và khoảng 0,5–1 GiB đĩa cho weights/cache. Revision dùng chung được ghim trong `config/embedding-model.lock.json`; script ghi thêm `models/minilm/model-lock.json` kèm SHA256 từng file sau khi tải đủ. Có thể đặt `EMBED_MODEL_REVISION` để thử revision khác, nhưng cần cập nhật lock dùng chung và re-embed trước khi bàn giao. Khi khởi động container, `HF_HUB_OFFLINE=1`, model mount chỉ đọc và mạng `models` có `internal: true`. Không tải model lúc phục vụ request.
+Tải model lần đầu cần Internet và khoảng 0,5–1 GiB đĩa cho weights/cache. Revision dùng chung được ghim trong `config/embedding-model.lock.json`; script ghi thêm `models/minilm/model-lock.json` (vLLM) hoặc `models/minilm-onnx/model-lock.json` (ONNX) kèm SHA256 từng file sau khi tải đủ. Bản curl dùng IPv4/range 1 MiB, kiểm Content-Range và độ dài; đối chiếu Git blob SHA1 cho file thường, SHA256 cho LFS từ metadata Hugging Face chính thức. Chỉ công bố manifest sau khi mọi file khớp hash; không gửi HF token trong đường tải curl. Có thể đặt `EMBED_MODEL_REVISION` để thử revision khác, nhưng cần cập nhật lock dùng chung và re-embed trước khi bàn giao. Khi khởi động container, `HF_HUB_OFFLINE=1`, model mount chỉ đọc và mạng `models` có `internal: true`. Không tải model lúc phục vụ request.
 
 ## Hợp đồng tích hợp
 
@@ -66,7 +74,7 @@ Khi Langfuse của nhóm sẵn sàng: đặt `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_K
 
 Để kiểm thử mã ONNX trực tiếp trên host, cài thêm `.venv-models\Scripts\python -m pip install -r services/embedding/requirements.txt`, rồi chạy cùng bộ unittest. `test_models_light.py` kiểm pooling bỏ padding, normalization, shape, giới hạn input và phản hồi OpenAI-compatible bằng session tổng hợp; được skip nếu chưa cài dependency tùy chọn. Inference model thật chỉ được tính khi chạy live thành công. Nguồn: [Sentence Transformers ONNX](https://www.sbert.net/docs/sentence_transformer/usage/efficiency.html), [ONNX Runtime Python](https://onnxruntime.ai/docs/api/python/api_summary.html).
 
-`verify` gọi gateway thật bằng virtual key: health, key sai 401, aliases, embedding 384 chiều từ pipeline và knowledge, key embedding không được chat, hai key chat trả nội dung, một vòng function calling và `/metrics/`. Kết quả tool trong vòng này là **probe tổng hợp**, không phải dữ liệu CRM/ERP thật. Lệnh có phát sinh chi phí chat, chỉ ghi evidence JSON khi tất cả kiểm tra đạt. Đầu ra không lưu khóa hay nội dung phản hồi provider. Không chứng minh prompt injection/HITL/RBAC của Agent, không thay CP1 đầy đủ hoặc 10 acceptance case.
+`verify` có 12 kiểm tra qua gateway thật bằng virtual key: health, key sai 401, aliases, embedding 384 chiều từ Pipeline/Knowledge, truy hồi ngữ nghĩa Việt/Anh trên đoạn thử, hai key embedding không được chat, hai key chat trả nội dung, một vòng function calling và `/metrics/`. Kết quả tool trong vòng này là **probe tổng hợp**, không phải dữ liệu CRM/ERP thật. Lệnh có phát sinh chi phí chat, chỉ ghi evidence JSON khi tất cả kiểm tra đạt. Đầu ra không lưu khóa hay nội dung phản hồi provider. Không chứng minh prompt injection/HITL/RBAC của Agent, không thay CP1 đầy đủ hoặc 10 acceptance case.
 
 ## Gỡ lỗi
 
@@ -82,4 +90,7 @@ Khi Langfuse của nhóm sẵn sàng: đặt `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_K
 | Spend chưa đổi ngay | Chờ batch ghi khoảng 1 phút rồi xem spend trong LiteLLM; không tự reset key |
 | Postgres đổi mật khẩu nhưng không login được | Volume giữ credential khởi tạo cũ; đổi bằng migration/SQL có kiểm soát, không tự xóa volume |
 
-Nguồn đối chiếu: [LiteLLM Virtual Keys](https://docs.litellm.ai/docs/proxy/virtual_keys), [LiteLLM config](https://docs.litellm.ai/docs/proxy/configs), [Langfuse OTel](https://docs.litellm.ai/docs/observability/langfuse_otel_integration), [vLLM pooling](https://docs.vllm.ai/en/latest/models/pooling_models/), [MiniLM config](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/blob/main/config.json). Phiên bản image giữ theo đặc tả repo; chưa tuyên bố đã chạy khi Engine chưa sẵn sàng.
+Nguồn đối chiếu: [LiteLLM Virtual Keys](https://docs.litellm.ai/docs/proxy/virtual_keys), [LiteLLM config](https://docs.litellm.ai/docs/proxy/configs), [Langfuse OTel](https://docs.litellm.ai/docs/observability/langfuse_otel_integration), [vLLM pooling](https://docs.vllm.ai/en/latest/models/pooling_models/), [MiniLM config](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/blob/main/config.json). Bản CPU nhẹ đã chạy thật với package/image ID trong evidence; profile vLLM gốc và trace Langfuse chưa được nghiệm thu trên máy này.
+
+
+Runtime verifier còn kiểm ba container healthy/không OOM, cổng loopback, model/root filesystem read-only, user không phải root, network nội bộ và egress bị chặn, bốn budget lưu trong DB, keys giữ nguyên sau restart và log không chứa secret được quản lý. `keys`/`up-light` chạy lại giữ key, budget và volume; đã kiểm cùng container IDs khi cấu hình không thay đổi. Không đưa API key vào URL `/key/info`: verifier dùng bearer của chính key và chỉ lưu metadata an toàn.
