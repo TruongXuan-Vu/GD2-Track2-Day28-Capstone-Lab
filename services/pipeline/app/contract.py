@@ -1,4 +1,4 @@
-"""Data contract: mỗi check là một câu SQL trả về các dòng vi phạm (0 dòng = đạt)."""
+"""Data contract dạng ODCS v3: schema[].quality[] kiểu sql, query trả về các dòng vi phạm, mustBe = 0."""
 import duckdb
 import yaml
 
@@ -15,9 +15,20 @@ class ContractViolation(Exception):
 def load(path):
     with open(path, encoding="utf-8") as f:
         spec = yaml.safe_load(f)
-    names = [c["name"] for c in spec["checks"]]
+    assert spec.get("kind") == "DataContract" and str(spec.get("apiVersion", "")).startswith("v3"), "không phải ODCS v3"
+    checks = []
+    for obj in spec["schema"]:
+        cols = ", ".join(repr(p["name"]) for p in obj["properties"])
+        # cột khai báo trong schema phải có thật trong bảng (bắt lệch schema)
+        checks.append({"name": f"{obj['name']}_schema_columns", "sql":
+                       f"SELECT c FROM unnest([{cols}]) t(c) WHERE c NOT IN "
+                       f"(SELECT column_name FROM (DESCRIBE {obj['name']}))"})
+        for q in obj.get("quality", []):
+            assert q["type"] == "sql" and q.get("mustBe", 0) == 0, f"chỉ hỗ trợ quality sql mustBe 0: {q['name']}"
+            checks.append({"name": q["name"], "sql": q["query"]})
+    names = [c["name"] for c in checks]
     assert len(names) == len(set(names)), "tên check trùng"
-    return spec
+    return {"dataset": spec["name"], "checks": checks}
 
 
 def run(lake, spec, tables, run_id):

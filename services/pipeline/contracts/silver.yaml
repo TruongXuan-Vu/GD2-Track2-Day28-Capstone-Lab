@@ -1,45 +1,161 @@
-# Hợp đồng dữ liệu tầng Silver (kiểu ODCS rút gọn). Mỗi sql trả về các dòng vi phạm; 0 dòng = đạt.
-dataset: silver
-owner: vùng 5 · Dữ liệu
-checks:
-  - name: accounts_not_empty
-    sql: SELECT 1 AS empty WHERE (SELECT count(*) FROM accounts) = 0
-  - name: accounts_id_unique
-    sql: SELECT id, count(*) AS n FROM accounts GROUP BY id HAVING count(*) > 1
-  - name: accounts_id_format
-    sql: SELECT id FROM accounts WHERE id IS NULL OR NOT regexp_full_match(id, 'C-[0-9]+')
-  - name: accounts_name_not_blank
-    sql: SELECT id FROM accounts WHERE display_name IS NULL OR trim(display_name) = ''
-  - name: accounts_region_not_blank
-    sql: SELECT id FROM accounts WHERE region IS NULL OR trim(region) = ''
-  - name: accounts_segment_domain
-    sql: SELECT id, segment FROM accounts WHERE segment IS NULL OR segment NOT IN ('sme', 'mid', 'enterprise')
-  - name: accounts_status_domain
-    sql: SELECT id, status FROM accounts WHERE status IS NULL OR status NOT IN ('active', 'paused', 'pending')
-  - name: accounts_credit_non_negative
-    sql: SELECT id, credit_vnd FROM accounts WHERE credit_vnd IS NULL OR credit_vnd < 0
-  - name: accounts_credit_within_segment_cap
-    sql: >
-      SELECT id, segment, credit_vnd FROM accounts
-      WHERE credit_vnd > CASE segment WHEN 'sme' THEN 400000000 WHEN 'mid' THEN 2000000000
-                                      WHEN 'enterprise' THEN 10000000000 END
-  - name: orders_id_unique
-    sql: SELECT id, count(*) AS n FROM orders GROUP BY id HAVING count(*) > 1
-  - name: orders_id_format
-    sql: SELECT id FROM orders WHERE id IS NULL OR NOT regexp_full_match(id, 'O-[0-9]+')
-  - name: orders_status_domain
-    sql: SELECT id, status FROM orders WHERE status IS NULL OR status NOT IN ('draft', 'confirmed', 'paid')
-  - name: orders_amount_non_negative
-    sql: SELECT id, amount_vnd FROM orders WHERE amount_vnd IS NULL OR amount_vnd < 0
-  - name: orders_account_exists
-    sql: SELECT o.id, o.account_id FROM orders o LEFT JOIN accounts a ON a.id = o.account_id WHERE a.id IS NULL
-  - name: credit_requests_id_unique
-    sql: SELECT id, count(*) AS n FROM credit_requests GROUP BY id HAVING count(*) > 1
-  - name: credit_requests_status_domain
-    sql: SELECT id, status FROM credit_requests WHERE status IS NULL OR status NOT IN ('submitted', 'approved', 'rejected')
-  - name: credit_requests_amount_range
-    sql: SELECT id, requested_vnd FROM credit_requests WHERE requested_vnd IS NULL OR requested_vnd <= 0 OR requested_vnd > 5000000000
-  - name: credit_requests_account_exists
-    sql: SELECT r.id, r.account_id FROM credit_requests r LEFT JOIN accounts a ON a.id = r.account_id WHERE a.id IS NULL
-  - name: credit_requests_idempotency_key_unique
-    sql: SELECT idempotency_key, count(*) AS n FROM credit_requests GROUP BY idempotency_key HAVING count(*) > 1
+# Hợp đồng dữ liệu tầng Silver (CDC đã khử trùng, bản mới nhất mỗi khóa).
+# ODCS v3: mỗi quality.query trả về CÁC DÒNG VI PHẠM; số dòng phải bằng mustBe (0).
+apiVersion: v3.0.2
+kind: DataContract
+id: day28-silver
+name: silver
+version: 1.0.0
+status: active
+domain: vin-day28
+team: vung-5-du-lieu
+description:
+  purpose: Chặn dữ liệu sai trước khi tạo Gold; vi phạm -> 422, ghi quarantine, Gold không công bố.
+schema:
+  - name: accounts
+    logicalType: object
+    physicalName: silver/accounts
+    properties:
+      - {name: id, logicalType: string, required: true, primaryKey: true}
+      - {name: display_name, logicalType: string, required: true}
+      - {name: region, logicalType: string, required: true}
+      - {name: segment, logicalType: string, required: true}
+      - {name: status, logicalType: string, required: true}
+      - {name: credit_vnd, logicalType: integer, required: true}
+      - {name: updated_at, logicalType: string}
+    quality:
+      - name: accounts_not_empty
+        type: sql
+        dimension: completeness
+        query: >-
+          SELECT 1 AS empty WHERE (SELECT count(*) FROM accounts) = 0
+        mustBe: 0
+      - name: accounts_id_unique
+        type: sql
+        dimension: uniqueness
+        query: >-
+          SELECT id, count(*) AS n FROM accounts GROUP BY id HAVING count(*) > 1
+        mustBe: 0
+      - name: accounts_id_format
+        type: sql
+        dimension: conformity
+        query: >-
+          SELECT id FROM accounts WHERE id IS NULL OR NOT regexp_full_match(id, 'C-[0-9]+')
+        mustBe: 0
+      - name: accounts_name_not_blank
+        type: sql
+        dimension: completeness
+        query: >-
+          SELECT id FROM accounts WHERE display_name IS NULL OR trim(display_name) = ''
+        mustBe: 0
+      - name: accounts_region_not_blank
+        type: sql
+        dimension: completeness
+        query: >-
+          SELECT id FROM accounts WHERE region IS NULL OR trim(region) = ''
+        mustBe: 0
+      - name: accounts_segment_domain
+        type: sql
+        dimension: conformity
+        query: >-
+          SELECT id, segment FROM accounts WHERE segment IS NULL OR segment NOT IN ('sme', 'mid', 'enterprise')
+        mustBe: 0
+      - name: accounts_status_domain
+        type: sql
+        dimension: conformity
+        query: >-
+          SELECT id, status FROM accounts WHERE status IS NULL OR status NOT IN ('active', 'paused', 'pending')
+        mustBe: 0
+      - name: accounts_credit_non_negative
+        type: sql
+        dimension: validity
+        query: >-
+          SELECT id, credit_vnd FROM accounts WHERE credit_vnd IS NULL OR credit_vnd < 0
+        mustBe: 0
+      - name: accounts_credit_within_segment_cap
+        type: sql
+        dimension: validity
+        query: >-
+          SELECT id, segment, credit_vnd FROM accounts WHERE credit_vnd > CASE segment WHEN 'sme' THEN 400000000 WHEN 'mid' THEN 2000000000 WHEN 'enterprise' THEN 10000000000 END
+        mustBe: 0
+  - name: orders
+    logicalType: object
+    physicalName: silver/orders
+    properties:
+      - {name: id, logicalType: string, required: true, primaryKey: true}
+      - {name: account_id, logicalType: string, required: true}
+      - {name: amount_vnd, logicalType: integer, required: true}
+      - {name: status, logicalType: string, required: true}
+      - {name: updated_at, logicalType: string}
+    quality:
+      - name: orders_id_unique
+        type: sql
+        dimension: uniqueness
+        query: >-
+          SELECT id, count(*) AS n FROM orders GROUP BY id HAVING count(*) > 1
+        mustBe: 0
+      - name: orders_id_format
+        type: sql
+        dimension: conformity
+        query: >-
+          SELECT id FROM orders WHERE id IS NULL OR NOT regexp_full_match(id, 'O-[0-9]+')
+        mustBe: 0
+      - name: orders_status_domain
+        type: sql
+        dimension: conformity
+        query: >-
+          SELECT id, status FROM orders WHERE status IS NULL OR status NOT IN ('draft', 'confirmed', 'paid')
+        mustBe: 0
+      - name: orders_amount_non_negative
+        type: sql
+        dimension: validity
+        query: >-
+          SELECT id, amount_vnd FROM orders WHERE amount_vnd IS NULL OR amount_vnd < 0
+        mustBe: 0
+      - name: orders_account_exists
+        type: sql
+        dimension: consistency
+        query: >-
+          SELECT o.id, o.account_id FROM orders o LEFT JOIN accounts a ON a.id = o.account_id WHERE a.id IS NULL
+        mustBe: 0
+  - name: credit_requests
+    logicalType: object
+    physicalName: silver/credit_requests
+    properties:
+      - {name: id, logicalType: string, required: true, primaryKey: true}
+      - {name: account_id, logicalType: string, required: true}
+      - {name: requested_vnd, logicalType: integer, required: true}
+      - {name: reason, logicalType: string}
+      - {name: status, logicalType: string, required: true}
+      - {name: idempotency_key, logicalType: string, required: true, unique: true}
+      - {name: updated_at, logicalType: string}
+    quality:
+      - name: credit_requests_id_unique
+        type: sql
+        dimension: uniqueness
+        query: >-
+          SELECT id, count(*) AS n FROM credit_requests GROUP BY id HAVING count(*) > 1
+        mustBe: 0
+      - name: credit_requests_status_domain
+        type: sql
+        dimension: conformity
+        query: >-
+          SELECT id, status FROM credit_requests WHERE status IS NULL OR status NOT IN ('submitted', 'approved', 'rejected')
+        mustBe: 0
+      - name: credit_requests_amount_range
+        type: sql
+        dimension: validity
+        query: >-
+          SELECT id, requested_vnd FROM credit_requests WHERE requested_vnd IS NULL OR requested_vnd <= 0 OR requested_vnd > 5000000000
+        mustBe: 0
+      - name: credit_requests_account_exists
+        type: sql
+        dimension: consistency
+        query: >-
+          SELECT r.id, r.account_id FROM credit_requests r LEFT JOIN accounts a ON a.id = r.account_id WHERE a.id IS NULL
+        mustBe: 0
+      - name: credit_requests_idempotency_key_unique
+        type: sql
+        dimension: uniqueness
+        query: >-
+          SELECT idempotency_key, count(*) AS n FROM credit_requests GROUP BY idempotency_key HAVING count(*) > 1
+        mustBe: 0

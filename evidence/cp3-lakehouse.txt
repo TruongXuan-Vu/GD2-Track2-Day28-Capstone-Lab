@@ -1,14 +1,14 @@
-# verify_data.py cp3 — chạy lúc 2026-12-15T12:54:23+00:00
+# verify_data.py cp3 — chạy lúc 2026-12-15T15:24:48+00:00
 ## CP3 · Lakehouse + Airflow (5 bài tự kiểm)
-[PASS] Gold đã được công bố | gold_version=0, chờ 0.1 s
-[PASS] 1. sửa nguồn -> gold_version tăng, /facts đổi | C-1001: credit 60000000 -> 50000000, gold_version 0 -> 1, sau 50.3 s
-[PASS] 2a. vượt trần -> contract_check failed, silver_to_gold upstream_failed | C-1001 credit=500000000: {'bronze_to_silver': 'success', 'cdc_to_bronze': 'success', 'contract_check': 'failed', 'silver_to_gold': 'upstream_failed', 'publish': 'upstream_failed'}, sau 67.2 s
-[PASS] 2b. Gold giữ nguyên phiên bản đã công bố | gold_version=1
-[PASS] 2c. có bản ghi quarantine | 1 file
-[PASS] 2d. sửa lại (= trần 400 triệu) -> DAG xanh, Gold công bố lại | gold_version 1 -> 2, sau 50.3 s
-[PASS] 4. thêm khách mới -> có trong Gold | C-901200: {'credit_vnd': 120000000, 'confirmed_orders': 1, 'confirmed_total_vnd': 7000000}, sau 55.3 s
-[PASS] 3. xóa khách có đơn -> mất khỏi Gold và serving, contract không fail oan | C-901200: sau 60.8 s, số lượt contract fail: 0
-[PASS] 5. chạy bronze 2 lần -> số dòng không đổi | bronze/cdc 2517 -> 2517 dòng
-[PASS] 5b. chạy gold lại -> không tạo version mới | gold/account_facts version 4
+[PASS] Gold đã được công bố | gold_version=5, chờ 0.1 s
+[PASS] 1. sửa nguồn -> gold_version tăng, /facts đổi | C-1001: credit 60000000 -> 50000000, gold_version 5 -> 6, sau 25.3 s
+[PASS] 2a. vượt trần -> contract_check failed (422 không retry: try_number=1), silver_to_gold upstream_failed | C-1001 credit=500000000: {'silver_to_gold': 'upstream_failed', 'publish': 'upstream_failed', 'cdc_to_bronze': 'success', 'bronze_to_silver': 'success', 'contract_check': 'failed', 'silver_to_gold#try': 0, 'publish#try': 0, 'cdc_to_bronze#try': 1, 'bronze_to_silver#try': 1, 'contract_check#try': 1}, sau 52.8 s
+[PASS] 2b. Gold giữ nguyên phiên bản đã công bố | gold_version=6
+[PASS] 2c. có bản ghi quarantine | 2 file
+[PASS] 2d. sửa lại (= trần 400 triệu) -> DAG xanh, Gold công bố lại | gold_version 6 -> 7, sau 60.3 s
+[PASS] 4. thêm khách mới -> có trong Gold | C-901200: {'credit_vnd': 120000000, 'confirmed_orders': 1, 'confirmed_total_vnd': 7000000}, sau 60.3 s
+[PASS] 3. xóa khách có đơn -> mất khỏi Gold và serving, contract không fail oan | C-901200: sau 55.7 s, số lượt contract fail: 0
+[PASS] 5. chạy bronze 2 lần -> số dòng không đổi | bronze/cdc 2535 -> 2535 dòng
+[PASS] 5b. chạy gold lại -> không tạo version mới | gold/account_facts version 9
 
 KẾT QUẢ: ĐẠT

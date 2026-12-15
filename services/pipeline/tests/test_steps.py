@@ -205,3 +205,27 @@ def test_real_documents_pass_contract(tmp_path):
     dd.docs_bronze(lake, str(docs), "r"); dd.docs_silver(lake, "r")
     dd.docs_contract(lake, DOCS_SPEC, "r")
     assert lake.read(dd.SILVER).num_rows >= 40
+
+
+def test_contract_schema_drift_detected(tmp_path):
+    import pyarrow as pa
+    lake = Lake(str(tmp_path / "lake"))
+    doc = {f: "x" for f in dd.FIELDS} | {"doc_id": "DOC-CREDIT-01", "category": "credit", "min_role": "viewer"}
+    with pytest.raises(contract.ContractViolation) as e:
+        contract.run(lake, DOCS_SPEC, {"documents": pa.Table.from_pylist([doc])}, "r")  # thiếu cột revision
+    assert e.value.failed == ["documents_schema_columns"]
+
+
+def test_reset_bronze_recovers_without_new_gold_version(env):
+    lake, k = env
+    _, g1 = run_all(lake, k)
+    fresh = FakeKafka()  # topic tạo lại, Debezium snapshot lại cùng dữ liệu từ offset 0
+    fresh.topics = {t: list(v) for t, v in k.topics.items()}
+    fresh.topics[ORD] = fresh.topics[ORD][:2]  # ít offset hơn bronze đã có
+    with pytest.raises(ds.OffsetReset):
+        ds.bronze(lake, fresh, "r2")
+    ds.reset_bronze(lake)
+    fresh.topics[ORD] = list(k.topics[ORD])
+    _, g2 = run_all(lake, fresh, "r3")
+    assert g2["gold_version"] == g1["gold_version"]
+    assert facts(lake)["C-1"]["confirmed_orders"] == 2

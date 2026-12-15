@@ -182,7 +182,8 @@ def task_states_since(since_iso, dag="day28_data_pipeline"):
             continue
         code, tis = http("GET", f"{AF}/dags/{dag}/dagRuns/{run['dag_run_id']}/taskInstances", headers=AF_AUTH)
         if code == 200:
-            out.append({t["task_id"]: t["state"] for t in tis["task_instances"]})
+            out.append({t["task_id"]: t["state"] for t in tis["task_instances"]}
+                       | {t["task_id"] + "#try": t["try_number"] for t in tis["task_instances"]})
     return out
 
 
@@ -212,8 +213,9 @@ def cp3():
     sql(f"update crm.accounts set credit_vnd=500000000 where id='{sme_id}'")  # trần sme 400 triệu
     runs, secs = wait("contract fail", lambda: [r for r in task_states_since(since) if r.get("contract_check") == "failed"])
     run = runs[0] if runs else {}
-    check("2a. vượt trần -> contract_check failed, silver_to_gold upstream_failed",
-          run.get("contract_check") == "failed" and run.get("silver_to_gold") == "upstream_failed",
+    check("2a. vượt trần -> contract_check failed (422 không retry: try_number=1), silver_to_gold upstream_failed",
+          run.get("contract_check") == "failed" and run.get("contract_check#try") == 1
+          and run.get("silver_to_gold") == "upstream_failed",
           f"{sme_id} credit=500000000: {run}, sau {secs} s")
     check("2b. Gold giữ nguyên phiên bản đã công bố", gold_version() == v1, f"gold_version={gold_version()}")
     code, out = sh("exec", "-T", "pipeline", "python", "-c",

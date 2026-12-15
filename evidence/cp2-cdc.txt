@@ -1,11 +1,11 @@
-# verify_data.py cp2 — chạy lúc 2026-12-15T12:47:15+00:00
+# verify_data.py cp2 — chạy lúc 2026-12-15T15:23:24+00:00
 ## CP2 · CDC: Debezium -> Kafka
 [PASS] connector vin-cdc RUNNING | {"name": "vin-cdc", "connector": {"state": "RUNNING", "worker_id": "172.22.0.7:8083"}, "tasks": [{"id": 0, "state": "RUNNING", "worker_id": "172.22.0.7:8083"}], "type": "source"}
 [PASS] có 3 topic vin.* | vin.crm.accounts vin.erp.credit_requests vin.erp.orders
 [PASS] snapshot vin.crm.accounts >= số dòng nguồn | op=r: 200, nguồn: 200
 [PASS] snapshot vin.erp.orders >= số dòng nguồn | op=r: 2000, nguồn: 2000
 [PASS] snapshot vin.erp.credit_requests >= số dòng nguồn | op=r: 300, nguồn: 300
-[PASS] sửa crm.accounts -> có sự kiện trong topic | khách C-1107, sau 5.5 s
+[PASS] sửa crm.accounts -> có sự kiện trong topic | khách C-1001, sau 6.2 s
 [PASS] xóa khách có đơn -> op=d ở cả accounts và orders | C-901200: True, O-1002000: True
 
 KẾT QUẢ: ĐẠT

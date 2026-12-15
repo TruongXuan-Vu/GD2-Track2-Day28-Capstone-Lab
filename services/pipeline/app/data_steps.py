@@ -9,6 +9,7 @@ import time
 
 import duckdb
 import pyarrow as pa
+import pyarrow.fs as pafs
 
 from . import contract
 from .lake import now_iso
@@ -117,6 +118,16 @@ def bronze(lake, source, run_id):
     behind = _behind(lake, bronze_max)
     return {"changed": bool(rows) or behind, "new_events": len(rows), "quarantined": len(bad),
             "behind_publication": behind, "watermarks": marks, "rows": len(rows)}
+
+
+def reset_bronze(lake):
+    """Khôi phục sau OffsetReset (topic Kafka bị tạo lại, Debezium snapshot lại từ offset 0):
+    xóa bronze/cdc và quarantine của nó để lượt sau nạp lại từ đầu. Silver/Gold dựng lại từ snapshot,
+    Gold so content hash nên dữ liệu không đổi thì không có version mới."""
+    for name in (BRONZE, BRONZE_QUARANTINE):
+        path = f"{lake.json_root}/{name}"
+        if lake.fs.get_file_info(path).type != pafs.FileType.NotFound:
+            lake.fs.delete_dir(path)
 
 
 # ---------------------------------------------------------------- silver

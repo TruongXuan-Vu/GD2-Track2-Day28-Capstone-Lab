@@ -20,8 +20,8 @@ FIELDS = ["doc_id", "title", "category", "min_role", "content"]
 BRONZE_SCHEMA = pa.schema([("seq", pa.int64()), ("doc_id", pa.string()), ("revision", pa.string()),
                            ("op", pa.string()), ("doc_json", pa.string()), ("ingested_ms", pa.int64())])
 SILVER_SCHEMA = pa.schema([(f, pa.string()) for f in FIELDS] + [("revision", pa.string())])
-# research = trợ lý nghiên cứu: chỉ đọc tài liệu công khai (viewer). Phải khớp với mcp-knowledge (vùng 4).
-VISIBLE = {"viewer": ["viewer"], "research": ["viewer"], "analyst": ["viewer", "analyst"],
+# khớp services/mcp/common/rbac.py: research thấy mức viewer + analyst
+VISIBLE = {"viewer": ["viewer"], "research": ["viewer", "analyst"], "analyst": ["viewer", "analyst"],
            "admin": ["viewer", "analyst", "admin"]}
 
 
