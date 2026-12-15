@@ -1,0 +1,12 @@
+Agent and Gateway development smoke tests. Recorded 2026-12-15T17:14:14+07:00
+PASS Docker build and Compose readiness for PostgreSQL, LiteLLM, Agent API, Research A2A and sandbox-runner.
+PASS LiteLLM health and authenticated metrics. Alias llm and separate agent/research virtual keys validated.
+PASS ShopAIKey chat and run_python tool invocation. The sandbox returned sum(1..10)=55.
+PASS PostgreSQL checkpoint survived restart. A follow-up recalled the saved synthetic code. Another user received 404.
+PASS Invalid login and missing JWT returned 401. Viewer ERP calls returned 403. Direct write without approval returned 409.
+PASS Sandbox network isolation and timeout. Runtime runc, timeout exit 137, no labeled execution containers remained.
+PASS Approval regression with a fake model and MCP. No write before approval, viewer denied, same idempotency key on retry, no write on rejection or unsolicited tool call.
+PASS LiteLLM integration config registered the embed alias and all three MCP servers. Agent and Research MCP grants verified.
+PASS JWT forwarding and Agent -> A2A -> MCP Knowledge -> ShopAIKey tested using a temporary synthetic MCP fixture. Fixture was removed afterward.
+PASS Agent and Research expose authenticated Prometheus metric descriptors.
+Pending real group integration: vLLM 384-dimensional model, CRM/ERP/Qdrant MCP servers, Actions-side approval verification, and Langfuse.

@@ -1,0 +1,13 @@
+a2a-sdk[http-server]==0.3.26
+docker>=7.1,<8
+fastapi>=0.115,<1
+httpx>=0.28,<1
+langchain>=1.2,<2
+langchain-openai>=1.1,<2
+langfuse>=3.12,<6
+langgraph-checkpoint-postgres>=3,<4
+mcp>=1.26,<2
+prometheus-client>=0.22,<1
+psycopg[binary,pool]>=3.2,<4
+PyJWT>=2.10,<3
+uvicorn>=0.34,<1
