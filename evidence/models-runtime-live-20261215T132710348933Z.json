@@ -1,0 +1,102 @@
+{
+  "time_utc": "2026-12-15T13:27:10.348933+00:00",
+  "scope": "section-3-cpu-runtime",
+  "checks": [
+    "three_healthy_services_without_oom",
+    "embedding_offline_network_readonly_nonroot",
+    "gateway_bound_to_loopback",
+    "embedding_outbound_network_probe_blocked",
+    "four_distinct_service_keys_with_persisted_budgets",
+    "gateway_restart_keeps_keys_and_embedding_route",
+    "no_managed_secrets_in_gateway_logs"
+  ],
+  "passed": 7,
+  "services": {
+    "postgres": {
+      "image": "pgvector/pgvector:0.8.7-pg16",
+      "health": "healthy",
+      "memory_limit_bytes": 536870912,
+      "oom_killed": false
+    },
+    "vllm-embedding": {
+      "image": "vin-day28-embedding-onnx:local",
+      "health": "healthy",
+      "memory_limit_bytes": 1572864000,
+      "oom_killed": false,
+      "internal_network": true,
+      "model_read_only": true
+    },
+    "litellm": {
+      "image": "vin-day28-litellm:1.111.0-local",
+      "health": "healthy",
+      "memory_limit_bytes": 1073741824,
+      "oom_killed": false
+    }
+  },
+  "docker_stats": [
+    {
+      "Name": "vin-day28-postgres-1",
+      "MemUsage": "76.14MiB / 512MiB",
+      "MemPerc": "14.87%",
+      "CPUPerc": "0.74%"
+    },
+    {
+      "Name": "vin-day28-vllm-embedding-1",
+      "MemUsage": "435.7MiB / 1.465GiB",
+      "MemPerc": "29.05%",
+      "CPUPerc": "0.24%"
+    },
+    {
+      "Name": "vin-day28-litellm-1",
+      "MemUsage": "682.2MiB / 1GiB",
+      "MemPerc": "66.62%",
+      "CPUPerc": "0.20%"
+    }
+  ],
+  "budgets": {
+    "agent-api": {
+      "max_budget_usd": 1.0,
+      "models": [
+        "llm",
+        "embed"
+      ],
+      "spend_usd": 9.27e-05
+    },
+    "research-agent": {
+      "max_budget_usd": 0.5,
+      "models": [
+        "llm",
+        "embed"
+      ],
+      "spend_usd": 9.15e-06
+    },
+    "pipeline": {
+      "max_budget_usd": 0.05,
+      "models": [
+        "embed"
+      ],
+      "spend_usd": 0.0
+    },
+    "mcp-knowledge": {
+      "max_budget_usd": 0.05,
+      "models": [
+        "embed"
+      ],
+      "spend_usd": 0.0
+    }
+  },
+  "model": {
+    "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+    "dimensions": 384,
+    "backend": "onnx",
+    "transport": "curl-ipv4",
+    "sha256": {
+      "config.json": "6300193cb75e01cf80c96decef7187dfb33094d97cc1490b7ead6ff134476e4e",
+      "tokenizer.json": "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8",
+      "1_Pooling/config.json": "4be450dde3b0273bb9787637cfbd28fe04a7ba6ab9d36ac48e92b11e350ffc23",
+      "onnx/model_quint8_avx2.onnx": "98a01d88b7de996cdea58c32ca71208c09968d143798814b2ea09d3439dc334f"
+    }
+  },
+  "note": "Restart affects only LiteLLM; no provider key or virtual key is stored in this report."
+}

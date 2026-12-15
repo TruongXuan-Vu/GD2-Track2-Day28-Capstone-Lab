@@ -2,7 +2,7 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-> Repo này **không chứa code chạy được**. Chỉ có đặc tả, pseudo code, hướng dẫn, bộ test chấp nhận (mô tả) và rubric. Compose, Dockerfile, SQL, Python, YAML cấu hình: nhóm tự viết.
+> **Phần 3 · Mô hình đã chạy và kiểm thử thật**: LiteLLM + embedding ONNX CPU nhẹ + Postgres đều healthy; 22/22 offline, 12/12 API live qua gateway trong hai lượt, 7/7 runtime, batch 16 và startup idempotent đều đạt. Xem [hướng dẫn chạy trong 10 bước](docs/MODELS.md) và [báo cáo/evidence](submission/REPORT.md). Các mặt phẳng còn lại cần nhóm tích hợp để hoàn thành hệ thống 22 container.
 
 ## Bài toán
 

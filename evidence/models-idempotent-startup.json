@@ -1,0 +1,10 @@
+{
+  "time_utc": "2026-12-15T13:29:49.071753+00:00",
+  "scope": "section-3-idempotent-startup",
+  "command": "python scripts/models.py up-light",
+  "exit_code": 0,
+  "same_container_ids": true,
+  "same_four_key_files": true,
+  "existing_keys_authenticated": true,
+  "passed": true
+}
