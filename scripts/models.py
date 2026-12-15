@@ -130,7 +130,7 @@ class Gateway:
                 value = response.read().decode("utf-8")
         except urllib.error.HTTPError as error:
             raise ApiError(error.code) from None
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             raise RuntimeError("Gateway unavailable or request timed out") from None
         return value if raw else json.loads(value)
 
@@ -206,16 +206,35 @@ def verify() -> None:
             "model": "embed", "input": texts, "encoding_format": "float",
         }), len(texts))
         checks.append(service + "_embedding_384")
-    try:
-        clients["pipeline"].request("/v1/chat/completions", {
-            "model": "llm", "messages": [{"role": "user", "content": "Xin chào"}], "max_tokens": 64,
-        })
-    except ApiError as error:
-        if error.status not in (401, 403):
-            raise
-    else:
-        raise AssertionError("Embedding-only key was allowed to use chat")
-    checks.append("pipeline_chat_denied")
+    semantic_texts = [
+        "Ai phê duyệt nâng hạn mức tín dụng?",
+        "Who approves a credit limit increase?",
+        "Việc nâng hạn mức tín dụng phải được người có thẩm quyền phê duyệt.",
+        "Hướng dẫn thay mực và vệ sinh máy in.",
+        "Lịch nghỉ lễ của nhân viên.",
+    ]
+    semantic = clients["mcp-knowledge"].request("/v1/embeddings", {
+        "model": "embed", "input": semantic_texts, "encoding_format": "float",
+    })
+    validate_embeddings(semantic, len(semantic_texts))
+    vectors = [row["embedding"] for row in sorted(semantic["data"], key=lambda row: row["index"])]
+    def cosine(left, right):
+        return sum(a * b for a, b in zip(left, right)) / math.sqrt(sum(a * a for a in left) * sum(b * b for b in right))
+    semantic_scores = [[round(cosine(query, doc), 6) for doc in vectors[2:]] for query in vectors[:2]]
+    if any(max(range(3), key=lambda i: scores[i]) != 0 for scores in semantic_scores):
+        raise AssertionError("Vietnamese/cross-language semantic retrieval probe failed")
+    checks.append("vietnamese_and_english_semantic_retrieval_probe")
+    for service in ("pipeline", "mcp-knowledge"):
+        try:
+            clients[service].request("/v1/chat/completions", {
+                "model": "llm", "messages": [{"role": "user", "content": "Xin chào"}], "max_tokens": 64,
+            })
+        except ApiError as error:
+            if error.status not in (401, 403):
+                raise
+        else:
+            raise AssertionError("Embedding-only key was allowed to use chat")
+        checks.append(service + "_chat_denied")
     for service in ("agent-api", "research-agent"):
         reply = clients[service].request("/v1/chat/completions", {
             "model": "llm", "messages": [{"role": "user", "content": "Chào tôi bằng tiếng Việt, một câu."}],
@@ -254,6 +273,7 @@ def verify() -> None:
     checks.append("prometheus_metrics")
     report = {"time_utc": datetime.now(timezone.utc).isoformat(), "scope": "section-3-live-models",
               "checks": checks, "passed": len(checks), "seconds": round(time.monotonic() - started, 3),
+              "semantic_probe": {"synthetic_texts": True, "languages": ["vi", "en"], "cosine_scores": semantic_scores},
               "note": "Real gateway/provider checks; synthetic tool result only for protocol probe. Not full CP1 or acceptance suite."}
     path = ROOT / "evidence" / ("models-live-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     path.parent.mkdir(exist_ok=True)
@@ -282,7 +302,7 @@ def compose(action: str, light: bool = False) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["init", "download", "download-light", "up", "up-light", "keys", "verify", "status", "stop"])
+    parser.add_argument("command", choices=["init", "download", "download-light", "download-light-curl", "up", "up-light", "keys", "verify", "status", "stop"])
     args = parser.parse_args()
     try:
         commands = {"init": init, "download": download, "keys": provision_keys, "verify": verify}
@@ -290,6 +310,9 @@ def main() -> int:
             commands[args.command]()
         elif args.command == "download-light":
             download(light=True)
+        elif args.command == "download-light-curl":
+            from download_models_curl import download as download_curl
+            download_curl()
         elif args.command == "up-light":
             compose("up", light=True)
         else:

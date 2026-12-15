@@ -104,6 +104,12 @@ class ModelsTests(unittest.TestCase):
         self.assertNotIn("secret-body", str(caught.exception))
         self.assertNotIn("private-token", str(caught.exception))
 
+    def test_disconnected_gateway_has_retryable_sanitized_error(self):
+        with patch.object(ops.urllib.request, "urlopen", side_effect=ConnectionResetError("private internal detail")):
+            with self.assertRaises(RuntimeError) as caught:
+                ops.Gateway("http://gateway", "private-token").request("/health/liveliness")
+        self.assertNotIn("private internal detail", str(caught.exception))
+
     def test_start_requires_credentials_before_docker(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ops, "ROOT", Path(directory)):
             with patch.object(ops.subprocess, "run") as docker:
@@ -145,6 +151,7 @@ class ModelsTests(unittest.TestCase):
         self.assertEqual(embedding["mem_limit"], "1500m")
         self.assertEqual(embedding["user"], "65534:65534")
         self.assertTrue(embedding["read_only"])
+        self.assertEqual(embedding["tmpfs"], ["/tmp:size=64m,noexec,nosuid"])
         self.assertEqual(embedding["volumes"], ["./models/minilm-onnx:/models/minilm:ro"])
         self.assertNotIn("ports", embedding)
         self.assertNotIn("networks", embedding)  # Inherit internal models network.
