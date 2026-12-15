@@ -139,6 +139,16 @@ class ModelsTests(unittest.TestCase):
         self.assertEqual(base["model_list"], tracing["model_list"])
         self.assertIn("langfuse_otel", tracing["litellm_settings"]["success_callback"])
 
+    def test_light_override_preserves_embedding_contract(self):
+        config = yaml.safe_load((ROOT / "compose.models.light.yaml").read_text())
+        embedding = config["services"]["vllm-embedding"]
+        self.assertEqual(embedding["mem_limit"], "1500m")
+        self.assertEqual(embedding["user"], "65534:65534")
+        self.assertTrue(embedding["read_only"])
+        self.assertEqual(embedding["volumes"], ["./models/minilm-onnx:/models/minilm:ro"])
+        self.assertNotIn("ports", embedding)
+        self.assertNotIn("networks", embedding)  # Inherit internal models network.
+
     def test_gateway_sends_unicode_json_and_authorization(self):
         response = MagicMock()
         response.__enter__.return_value.read.return_value = b'{"ok":true}'

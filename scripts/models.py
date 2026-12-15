@@ -75,10 +75,11 @@ def init() -> None:
     print("Local env files ready; edit .llm.env with your provider key. Existing secrets preserved.")
 
 
-def download() -> None:
+def download(light: bool = False) -> None:
     from huggingface_hub import HfApi, snapshot_download
 
-    lock = MODEL_DIR / "model-lock.json"
+    destination = ROOT / "models" / "minilm-onnx" if light else MODEL_DIR
+    lock = destination / "model-lock.json"
     revision = os.environ.get("EMBED_MODEL_REVISION")
     shared_lock = ROOT / "config" / "embedding-model.lock.json"
     if not revision and shared_lock.exists():
@@ -87,21 +88,23 @@ def download() -> None:
         revision = revision or json.loads(lock.read_text(encoding="utf-8"))["revision"]
     revision = HfApi().model_info(MODEL_ID, revision=revision or "main").sha
     snapshot_download(
-        MODEL_ID, revision=revision, local_dir=MODEL_DIR,
-        allow_patterns=["*.json", "*.safetensors", "tokenizer.*", "sentencepiece.bpe.model", "*.txt", "1_Pooling/*"],
+        MODEL_ID, revision=revision, local_dir=destination,
+        allow_patterns=(["config.json", "tokenizer.json", "1_Pooling/config.json", "onnx/model_quint8_avx2.onnx"] if light else
+                        ["*.json", "*.safetensors", "tokenizer.*", "sentencepiece.bpe.model", "*.txt", "1_Pooling/*"]),
     )
-    config = json.loads((MODEL_DIR / "config.json").read_text(encoding="utf-8"))
+    config = json.loads((destination / "config.json").read_text(encoding="utf-8"))
     if config.get("hidden_size") != 384:
         raise ValueError("Downloaded model must have 384 dimensions")
-    weights = list(MODEL_DIR.glob("*.safetensors"))
+    weights = list(destination.glob("onnx/model_quint8_avx2.onnx" if light else "*.safetensors"))
     if not weights:
         raise ValueError("Model weights missing")
     checksums = {}
-    for file in sorted(MODEL_DIR.rglob("*")):
+    for file in sorted(destination.rglob("*")):
         if file.is_file() and ".cache" not in file.parts and file != lock:
             with file.open("rb") as stream:
-                checksums[file.relative_to(MODEL_DIR).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+                checksums[file.relative_to(destination).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
     lock.write_text(json.dumps({"model": MODEL_ID, "revision": revision, "dimensions": 384,
+                                "backend": "onnx" if light else "vllm",
                                 "sha256": checksums}, indent=2) + "\n", encoding="utf-8")
     print(f"Model ready: {MODEL_ID}, revision {revision}, dimensions 384")
 
@@ -258,27 +261,37 @@ def verify() -> None:
     print(json.dumps(report, indent=2))
 
 
-def compose(action: str) -> None:
+def compose(action: str, light: bool = False) -> None:
     if action == "up":
         env = read_env(ROOT / ".llm.env")
         if not env.get("LLM_MODEL") or not env.get("LLM_API_KEY"):
             raise ValueError("Fill LLM_MODEL and LLM_API_KEY in .llm.env before startup")
-        if not (MODEL_DIR / "model-lock.json").exists():
+        destination = ROOT / "models" / "minilm-onnx" if light else MODEL_DIR
+        if not (destination / "model-lock.json").exists():
             raise ValueError("Download the embedding model first")
     args = {"up": ["up", "-d", "--wait", "--wait-timeout", "900"],
             "stop": ["stop"], "status": ["ps"]}[action]
-    subprocess.run(["docker", "compose", "-f", "compose.models.yaml", "-f", "compose.models.dev.yaml", *args],
+    files = ["-f", "compose.models.yaml", "-f", "compose.models.dev.yaml"]
+    if light:
+        files += ["-f", "compose.models.light.yaml"]
+        if action == "up":
+            args.append("--build")
+    subprocess.run(["docker", "compose", *files, *args],
                    cwd=ROOT, check=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["init", "download", "up", "keys", "verify", "status", "stop"])
+    parser.add_argument("command", choices=["init", "download", "download-light", "up", "up-light", "keys", "verify", "status", "stop"])
     args = parser.parse_args()
     try:
         commands = {"init": init, "download": download, "keys": provision_keys, "verify": verify}
         if args.command in commands:
             commands[args.command]()
+        elif args.command == "download-light":
+            download(light=True)
+        elif args.command == "up-light":
+            compose("up", light=True)
         else:
             compose(args.command)
     except (ApiError, ValueError, RuntimeError) as error:
