@@ -17,6 +17,10 @@ flowchart LR
 
 Python 3.11+, Docker Compose v2; Docker Engine phải đang chạy, cấp tối thiểu khoảng 8 GiB RAM cho riêng stack này. Chạy từ thư mục gốc repo. Không cần `make` trên Windows.
 
+**Máy ít RAM:** người thực hiện chọn phương án ONNX CPU nhẹ vì Docker thực tế chỉ được cấp 3,69 GiB RAM. Giữ vLLM làm cấu hình gốc để nhóm tích hợp trên máy mạnh; trên máy này thay bước 5 bằng `.venv-models\Scripts\python scripts/models.py download-light`, bước 6 bằng `python scripts/models.py up-light`. Các bước cấp key/verify giữ nguyên. Lệnh này thêm `compose.models.light.yaml`, tự build server OpenAI-compatible dùng MiniLM ONNX INT8 `onnx/model_quint8_avx2.onnx` (weights 118.453.870 bytes), vẫn service DNS `vllm-embedding:8000`, alias `embed`, 384 chiều, pooling mean theo attention mask và chuẩn hóa L2. Giới hạn cấu hình: embedding 1500 MiB, LiteLLM 1 GiB, Postgres 512 MiB; đây là giới hạn, chưa phải số đo RAM. Không tải image vLLM khi dùng `up-light`.
+
+ONNX chạy `CPUExecutionProvider`, một luồng, xử lý tuần tự từng văn bản để hạn chế peak RAM; input tối đa batch 16, tối đa 512 token mỗi văn bản, dài hơn trả 422 để caller chia chunk. Model được tải trước/mount read-only, runtime không tải từ mạng. Chỉ LiteLLM nối tới service này trên network `models` nội bộ. Quantization có thể làm vector khác bản float32, nên toàn nhóm phải dùng cùng backend/revision cho tài liệu và truy vấn; thay backend phải re-index Qdrant. Khi ghép stack nhóm có thể thêm light override cuối lệnh compose, sau compose mô hình và DB của Platform. Không lấy mức RAM cấu hình làm bằng chứng đã chạy được: phải xem kết quả `verify` và `docker stats`.
+
 1. `python -m venv .venv-models`
 2. Windows: `.venv-models\Scripts\python -m pip install -r requirements-models.txt` (Linux dùng `.venv-models/bin/python`).
 3. `python scripts/models.py init`
@@ -60,6 +64,8 @@ Khi Langfuse của nhóm sẵn sàng: đặt `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_K
 
 `python -m unittest discover -s tests -p "test_models*.py" -v` là kiểm thử offline cho hợp đồng vector, xử lý lỗi không lộ key, khởi tạo idempotent, quyền key và cấu hình mạng. Các HTTP trong unit test được mock.
 
+Để kiểm thử mã ONNX trực tiếp trên host, cài thêm `.venv-models\Scripts\python -m pip install -r services/embedding/requirements.txt`, rồi chạy cùng bộ unittest. `test_models_light.py` kiểm pooling bỏ padding, normalization, shape, giới hạn input và phản hồi OpenAI-compatible bằng session tổng hợp; được skip nếu chưa cài dependency tùy chọn. Inference model thật chỉ được tính khi chạy live thành công. Nguồn: [Sentence Transformers ONNX](https://www.sbert.net/docs/sentence_transformer/usage/efficiency.html), [ONNX Runtime Python](https://onnxruntime.ai/docs/api/python/api_summary.html).
+
 `verify` gọi gateway thật bằng virtual key: health, key sai 401, aliases, embedding 384 chiều từ pipeline và knowledge, key embedding không được chat, hai key chat trả nội dung, một vòng function calling và `/metrics/`. Kết quả tool trong vòng này là **probe tổng hợp**, không phải dữ liệu CRM/ERP thật. Lệnh có phát sinh chi phí chat, chỉ ghi evidence JSON khi tất cả kiểm tra đạt. Đầu ra không lưu khóa hay nội dung phản hồi provider. Không chứng minh prompt injection/HITL/RBAC của Agent, không thay CP1 đầy đủ hoặc 10 acceptance case.
 
 ## Gỡ lỗi
@@ -71,6 +77,7 @@ Khi Langfuse của nhóm sẵn sàng: đặt `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_K
 | vLLM khởi động chậm/OOM | Chờ healthcheck tối đa 900 giây; kiểm RAM, AVX của CPU, logs; model đã tải đủ chưa |
 | vLLM không hỗ trợ model trên CPU cụ thể | Theo SERVICES.md được thay OpenAI-compatible server giữ `embed` + 384 chiều; phải kiểm lại embedding/semantic search và ghi khác biệt |
 | Chat 401/429 | Kiểm key/provider balance, `LLM_MODEL`, ngân sách; không dán key vào evidence |
+| Chat ngắn được nhưng Agent/tool calling 402 | Kiểm số dư tài khoản provider và output budget; hạn mức key không phải credit đã nạp. Request 4096 token cần đủ credit để provider chấp nhận. Không giảm budget mặc định chỉ để vượt probe vì có thể làm câu trả lời bị cắt |
 | Chat không có tool_calls / content rỗng | Model phải hỗ trợ tools, context >=32k; giữ output budget 4096, xác minh bằng `verify` |
 | Spend chưa đổi ngay | Chờ batch ghi khoảng 1 phút rồi xem spend trong LiteLLM; không tự reset key |
 | Postgres đổi mật khẩu nhưng không login được | Volume giữ credential khởi tạo cũ; đổi bằng migration/SQL có kiểm soát, không tự xóa volume |

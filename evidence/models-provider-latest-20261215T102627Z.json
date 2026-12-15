@@ -1,0 +1,34 @@
+{
+  "time_utc": "2026-12-15T10:26:20.696596+00:00",
+  "scope": "direct-provider-latest-key-probe",
+  "gateway_verified": false,
+  "synthetic_tool_result": true,
+  "passed": true,
+  "last_http_status": 200,
+  "short_chat_passed": true,
+  "tool_call_passed": true,
+  "tool_name": "describe_dataset",
+  "final_answer_nonempty": true,
+  "finish_reason": "stop",
+  "requests_usage": [
+    {
+      "prompt_tokens": 19,
+      "completion_tokens": 11,
+      "total_tokens": 30,
+      "cost": 9.45e-06
+    },
+    {
+      "prompt_tokens": 74,
+      "completion_tokens": 6,
+      "total_tokens": 80,
+      "cost": 1.47e-05
+    },
+    {
+      "prompt_tokens": 64,
+      "completion_tokens": 11,
+      "total_tokens": 75,
+      "cost": 1.62e-05
+    }
+  ],
+  "sum_reported_cost_usd": 4.035e-05
+}
