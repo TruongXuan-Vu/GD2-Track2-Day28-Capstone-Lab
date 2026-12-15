@@ -16,8 +16,8 @@ DATA_SECRETS = [
     "PG_ADMIN_PASSWORD", "CDC_PASSWORD", "INGEST_DB_PASSWORD", "AIRFLOW_DB_PASSWORD",
     # Postgres init tạo sẵn role cho vùng khác (init chỉ chạy một lần khi volume rỗng)
     "APP_DB_PASSWORD", "AGENT_DB_PASSWORD", "LITELLM_DB_PASSWORD", "LANGFUSE_DB_PASSWORD",
-    # MinIO, Qdrant, API pipeline
-    "MINIO_ROOT_PASSWORD", "QDRANT_API_KEY", "PIPELINE_TOKEN",
+    # MinIO, Qdrant, API pipeline, Airflow (tài khoản web + khóa phiên)
+    "MINIO_ROOT_PASSWORD", "QDRANT_API_KEY", "PIPELINE_TOKEN", "AIRFLOW_ADMIN_PASSWORD", "AIRFLOW_SECRET_KEY",
 ]
 LINE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 

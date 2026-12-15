@@ -1,0 +1,23 @@
+# Hợp đồng dữ liệu tài liệu chính sách (silver/documents).
+dataset: documents
+owner: vùng 5 · Dữ liệu
+checks:
+  - name: documents_not_empty
+    sql: SELECT 1 AS empty WHERE (SELECT count(*) FROM documents) = 0
+  - name: documents_id_unique
+    sql: SELECT doc_id, count(*) AS n FROM documents GROUP BY doc_id HAVING count(*) > 1
+  - name: documents_id_format
+    sql: SELECT doc_id FROM documents WHERE doc_id IS NULL OR NOT regexp_full_match(doc_id, 'DOC-[A-Z]+-[0-9]{2}')
+  - name: documents_title_not_blank
+    sql: SELECT doc_id FROM documents WHERE title IS NULL OR trim(title) = ''
+  - name: documents_content_not_blank
+    sql: SELECT doc_id FROM documents WHERE content IS NULL OR trim(content) = ''
+  - name: documents_category_domain
+    sql: >
+      SELECT doc_id, category FROM documents
+      WHERE category IS NULL OR category NOT IN ('credit', 'order', 'data', 'ops', 'privacy', 'agent', 'vendor')
+  - name: documents_min_role_domain
+    sql: SELECT doc_id, min_role FROM documents WHERE min_role IS NULL OR min_role NOT IN ('viewer', 'analyst', 'admin')
+  # vLLM chạy --max-model-len 512: input dài hơn bị từ chối, cả lô embed thất bại
+  - name: documents_content_length
+    sql: SELECT doc_id, len(string_split(trim(content), ' ')) AS words FROM documents WHERE len(string_split(trim(content), ' ')) > 220
