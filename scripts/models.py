@@ -1,0 +1,295 @@
+"""Section 3 model stack operations. Never print credentials or provider errors."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+MODEL_DIR = ROOT / "models" / "minilm"
+SERVICES = {
+    "agent-api": (["llm", "embed"], 1.0),
+    "research-agent": (["llm", "embed"], 0.5),
+    "pipeline": (["embed"], 0.05),
+    "mcp-knowledge": (["embed"], 0.05),
+}
+
+
+def read_env(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    result = {}
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            raise ValueError(f"Invalid env assignment in {path.name}")
+        key, value = line.split("=", 1)
+        result[key.strip()] = value.strip().strip("\"'")
+    return result
+
+
+def private_write(path: Path, content: str) -> None:
+    """Create once, restrict Unix permissions; do not overwrite existing secrets."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as file:
+        file.write(content)
+
+
+def init() -> None:
+    path = ROOT / ".env"
+    values = read_env(path)
+    updates = {}
+    if not values.get("LITELLM_MASTER_KEY"):
+        updates["LITELLM_MASTER_KEY"] = "sk-" + secrets.token_hex(24)
+    if not values.get("LITELLM_DB_PASSWORD"):
+        updates["LITELLM_DB_PASSWORD"] = secrets.token_hex(24)
+    if updates:
+        # Preserve all team settings; replace only empty model-stack variables.
+        old_lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        old_lines = [line for line in old_lines if line.split("=", 1)[0].strip() not in updates]
+        content = "\n".join(old_lines + [f"{key}={val}" for key, val in updates.items()]) + "\n"
+        if path.exists():
+            path.write_text(content, encoding="utf-8")
+            if os.name != "nt":
+                path.chmod(0o600)
+        else:
+            private_write(path, content)
+    llm = ROOT / ".llm.env"
+    if not llm.exists():
+        private_write(llm, "# Set a provider-qualified model and your own API key.\n"
+                      "LLM_MODEL=openrouter/openai/gpt-4o-mini\nLLM_API_KEY=\n")
+    print("Local env files ready; edit .llm.env with your provider key. Existing secrets preserved.")
+
+
+def download() -> None:
+    from huggingface_hub import HfApi, snapshot_download
+
+    lock = MODEL_DIR / "model-lock.json"
+    revision = os.environ.get("EMBED_MODEL_REVISION")
+    shared_lock = ROOT / "config" / "embedding-model.lock.json"
+    if not revision and shared_lock.exists():
+        revision = json.loads(shared_lock.read_text(encoding="utf-8"))["revision"]
+    if lock.exists():
+        revision = revision or json.loads(lock.read_text(encoding="utf-8"))["revision"]
+    revision = HfApi().model_info(MODEL_ID, revision=revision or "main").sha
+    snapshot_download(
+        MODEL_ID, revision=revision, local_dir=MODEL_DIR,
+        allow_patterns=["*.json", "*.safetensors", "tokenizer.*", "sentencepiece.bpe.model", "*.txt", "1_Pooling/*"],
+    )
+    config = json.loads((MODEL_DIR / "config.json").read_text(encoding="utf-8"))
+    if config.get("hidden_size") != 384:
+        raise ValueError("Downloaded model must have 384 dimensions")
+    weights = list(MODEL_DIR.glob("*.safetensors"))
+    if not weights:
+        raise ValueError("Model weights missing")
+    checksums = {}
+    for file in sorted(MODEL_DIR.rglob("*")):
+        if file.is_file() and ".cache" not in file.parts and file != lock:
+            with file.open("rb") as stream:
+                checksums[file.relative_to(MODEL_DIR).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+    lock.write_text(json.dumps({"model": MODEL_ID, "revision": revision, "dimensions": 384,
+                                "sha256": checksums}, indent=2) + "\n", encoding="utf-8")
+    print(f"Model ready: {MODEL_ID}, revision {revision}, dimensions 384")
+
+
+class ApiError(RuntimeError):
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"Gateway HTTP {status}; response body suppressed to protect secrets")
+
+
+class Gateway:
+    def __init__(self, base: str, key: str):
+        self.base = base.rstrip("/")
+        self.key = key
+
+    def request(self, path: str, body=None, raw=False):
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+        request = urllib.request.Request(self.base + path, data=data, headers={
+            "Authorization": "Bearer " + self.key, "Content-Type": "application/json",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                value = response.read().decode("utf-8")
+        except urllib.error.HTTPError as error:
+            raise ApiError(error.code) from None
+        except (urllib.error.URLError, TimeoutError):
+            raise RuntimeError("Gateway unavailable or request timed out") from None
+        return value if raw else json.loads(value)
+
+
+def master_gateway() -> Gateway:
+    env = read_env(ROOT / ".env")
+    key = os.environ.get("LITELLM_MASTER_KEY") or env.get("LITELLM_MASTER_KEY")
+    if not key:
+        raise ValueError("Missing master key; run init first")
+    return Gateway(os.environ.get("LITELLM_BASE_URL", "http://127.0.0.1:28108"), key)
+
+
+def provision_keys() -> None:
+    master = master_gateway()
+    for service, (models, budget) in SERVICES.items():
+        path = ROOT / ".secrets" / (service + ".env")
+        existing = read_env(path).get("LITELLM_API_KEY")
+        if existing:
+            Gateway(master.base, existing).request("/v1/models")
+            print(f"{service}: existing virtual key valid (not rotated)")
+            continue
+        # No duration: lifetime budget does not silently reset on reruns.
+        response = master.request("/key/generate", {
+            "key_alias": "day28-" + service, "models": models,
+            "max_budget": budget, "metadata": {"service": service},
+        })
+        key = response.get("key")
+        if not isinstance(key, str) or not key.startswith("sk-"):
+            raise ValueError("Key generation returned no valid virtual key")
+        private_write(path, f"LITELLM_API_KEY={key}\nLITELLM_BASE_URL=http://litellm:4000/v1\n")
+        print(f"{service}: virtual key saved privately, budget USD {budget:.2f}")
+
+
+def validate_embeddings(response: dict, count: int) -> None:
+    rows = response.get("data", [])
+    if len(rows) != count or sorted(row.get("index", -1) for row in rows) != list(range(count)):
+        raise ValueError("Embedding batch size/index mismatch")
+    for row in rows:
+        vec = row.get("embedding", [])
+        if len(vec) != 384 or any(type(x) not in (int, float) or not math.isfinite(x) for x in vec):
+            raise ValueError("Embedding must contain exactly 384 finite numbers")
+        if not any(x != 0 for x in vec):
+            raise ValueError("Embedding vector is zero")
+
+
+def verify() -> None:
+    started = time.monotonic()
+    master = master_gateway()
+    checks = []
+    master.request("/health/liveliness")
+    checks.append("gateway_liveness")
+    try:
+        Gateway(master.base, "invalid-key-for-auth-probe").request("/v1/models")
+    except ApiError as error:
+        if error.status != 401:
+            raise
+    else:
+        raise AssertionError("Gateway accepted invalid key")
+    checks.append("invalid_key_401")
+    model_names = {row["id"] for row in master.request("/v1/models")["data"]}
+    if not {"llm", "embed"} <= model_names:
+        raise AssertionError("Required model aliases missing")
+    checks.append("model_aliases")
+    clients = {}
+    for service in SERVICES:
+        key = read_env(ROOT / ".secrets" / (service + ".env")).get("LITELLM_API_KEY")
+        if not key:
+            raise ValueError("Missing service virtual keys; run keys first")
+        clients[service] = Gateway(master.base, key)
+    texts = ["Ai được phê duyệt hạn mức tín dụng?", "Điều kiện nâng hạn mức cho khách hàng."]
+    for service in ("pipeline", "mcp-knowledge"):
+        validate_embeddings(clients[service].request("/v1/embeddings", {
+            "model": "embed", "input": texts, "encoding_format": "float",
+        }), len(texts))
+        checks.append(service + "_embedding_384")
+    try:
+        clients["pipeline"].request("/v1/chat/completions", {
+            "model": "llm", "messages": [{"role": "user", "content": "Xin chào"}], "max_tokens": 64,
+        })
+    except ApiError as error:
+        if error.status not in (401, 403):
+            raise
+    else:
+        raise AssertionError("Embedding-only key was allowed to use chat")
+    checks.append("pipeline_chat_denied")
+    for service in ("agent-api", "research-agent"):
+        reply = clients[service].request("/v1/chat/completions", {
+            "model": "llm", "messages": [{"role": "user", "content": "Chào tôi bằng tiếng Việt, một câu."}],
+            "temperature": 0, "max_tokens": 4096,
+        })
+        if not (reply["choices"][0]["message"].get("content") or "").strip():
+            raise AssertionError("Chat answer is empty")
+        checks.append(service + "_chat_nonempty")
+    # Exercise actual function-calling protocol without writing business data.
+    tools = [{"type": "function", "function": {"name": "describe_dataset", "description": "Mô tả dữ liệu",
+              "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}}]
+    messages = [{"role": "user", "content": "Dùng công cụ mô tả dữ liệu crm.accounts."}]
+    reply = clients["agent-api"].request("/v1/chat/completions", {
+        "model": "llm", "messages": messages, "tools": tools,
+        "tool_choice": {"type": "function", "function": {"name": "describe_dataset"}},
+        "temperature": 0, "max_tokens": 4096,
+    })
+    message = reply["choices"][0]["message"]
+    calls = message.get("tool_calls", [])
+    if len(calls) != 1 or calls[0]["function"]["name"] != "describe_dataset":
+        raise AssertionError("Model failed function calling")
+    if json.loads(calls[0]["function"]["arguments"]).get("name") != "crm.accounts":
+        raise AssertionError("Tool arguments do not match the question")
+    # Synthetic tool result is explicitly a protocol probe, not CRM evidence.
+    messages += [{"role": "assistant", "content": message.get("content"), "tool_calls": calls},
+                 {"role": "tool", "tool_call_id": calls[0]["id"], "content": '{"probe":true,"columns":["id","credit_vnd"]}'}]
+    final = clients["agent-api"].request("/v1/chat/completions", {
+        "model": "llm", "messages": messages, "tools": tools, "tool_choice": "none", "max_tokens": 4096,
+    })
+    if not (final["choices"][0]["message"].get("content") or "").strip():
+        raise AssertionError("Model failed tool-result roundtrip")
+    checks.append("function_call_roundtrip_protocol_probe")
+    metrics = master.request("/metrics/", raw=True)
+    if "litellm_" not in metrics:
+        raise AssertionError("LiteLLM metrics missing")
+    checks.append("prometheus_metrics")
+    report = {"time_utc": datetime.now(timezone.utc).isoformat(), "scope": "section-3-live-models",
+              "checks": checks, "passed": len(checks), "seconds": round(time.monotonic() - started, 3),
+              "note": "Real gateway/provider checks; synthetic tool result only for protocol probe. Not full CP1 or acceptance suite."}
+    path = ROOT / "evidence" / ("models-live-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+
+def compose(action: str) -> None:
+    if action == "up":
+        env = read_env(ROOT / ".llm.env")
+        if not env.get("LLM_MODEL") or not env.get("LLM_API_KEY"):
+            raise ValueError("Fill LLM_MODEL and LLM_API_KEY in .llm.env before startup")
+        if not (MODEL_DIR / "model-lock.json").exists():
+            raise ValueError("Download the embedding model first")
+    args = {"up": ["up", "-d", "--wait", "--wait-timeout", "900"],
+            "stop": ["stop"], "status": ["ps"]}[action]
+    subprocess.run(["docker", "compose", "-f", "compose.models.yaml", "-f", "compose.models.dev.yaml", *args],
+                   cwd=ROOT, check=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["init", "download", "up", "keys", "verify", "status", "stop"])
+    args = parser.parse_args()
+    try:
+        commands = {"init": init, "download": download, "keys": provision_keys, "verify": verify}
+        if args.command in commands:
+            commands[args.command]()
+        else:
+            compose(args.command)
+    except (ApiError, ValueError, RuntimeError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except Exception as error:
+        # Provider/SDK exceptions can include headers, URLs and credentials.
+        print(f"Operation failed ({type(error).__name__}); details suppressed. See docs/MODELS.md.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
