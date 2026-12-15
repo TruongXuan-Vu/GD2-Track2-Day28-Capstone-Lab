@@ -1,0 +1,34 @@
+# up lần hai trên hệ đang chạy (docker compose --profile data up -d --wait), 2026-12-15
+## trước
+airflow running Up 3 hours (healthy)
+airflow-scheduler running Up 3 hours (healthy)
+connect running Up 3 hours (healthy)
+kafka running Up 3 hours (healthy)
+minio running Up 3 hours (healthy)
+minio-init exited Exited (0) 35 seconds ago
+pipeline running Up 34 seconds (healthy)
+postgres running Up 3 hours (healthy)
+qdrant running Up 3 hours (healthy)
+register-cdc exited Exited (0) 3 hours ago
+seed-data exited Exited (0) 3 hours ago
+200|2000|300
+{"gold_version":5,"region_summary_version":5,"published_at":"2026-12-15T13:00:16.991+00:00","published_ms":1797339617125,"cdc_delay_seconds":56.564,"bronze_offsets":{"vin.crm.accounts":211,"vin.erp.orders":2005,"vin.erp.credit_requests":299},"accounts":200,"run_id":"scheduled__2026-12-15T12:59:00+00
+## sau (3.3 s)
+airflow running Up 3 hours (healthy)
+airflow-scheduler running Up 3 hours (healthy)
+connect running Up 3 hours (healthy)
+kafka running Up 3 hours (healthy)
+minio running Up 3 hours (healthy)
+minio-init exited Exited (0) 2 seconds ago
+pipeline running Up 39 seconds (healthy)
+postgres running Up 3 hours (healthy)
+qdrant running Up 3 hours (healthy)
+register-cdc running Up 1 second
+seed-data exited Exited (0) 2 seconds ago
+200|2000|300
+{"gold_version":5,"region_summary_version":5,"published_at":"2026-12-15T13:00:16.991+00:00","published_ms":1797339617125,"cdc_delay_seconds":56.564,"bronze_offsets":{"vin.crm.accounts":211,"vin.erp.orders":2005,"vin.erp.credit_requests":299},"accounts":200,"run_id":"scheduled__2026-12-15T12:59:00+00
+## log job chạy lại
+seed-data: bỏ qua: crm.accounts đã có 200 dòng
+register-cdc: PUT config -> 200, connector vẫn RUNNING (cp2 sau đó ĐẠT)
+minio-init: bucket lake/artifacts/langfuse ok
+KẾT LUẬN: service chạy lâu không restart, dữ liệu và gold_version giữ nguyên; cp1-cp3 chạy lại đều ĐẠT

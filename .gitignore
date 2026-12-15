@@ -12,6 +12,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 .DS_Store
+data/generated/
 models/
 .secrets/
 .venv-models/

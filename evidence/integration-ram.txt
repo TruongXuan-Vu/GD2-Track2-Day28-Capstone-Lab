@@ -1,0 +1,17 @@
+agent-api 146.4MiB / 512MiB
+airflow 921.4MiB / 1.758GiB
+airflow-scheduler 727.1MiB / 1.758GiB
+connect 985MiB / 1.27GiB
+kafka 422.7MiB / 1.172GiB
+litellm 747.9MiB / 1GiB
+mcp-actions 60.88MiB / 384MiB
+mcp-data 78.67MiB / 384MiB
+mcp-knowledge 67.86MiB / 384MiB
+minio 105.3MiB / 800MiB
+pipeline 254.3MiB / 2GiB
+postgres 159.1MiB / 512MiB
+qdrant 125.8MiB / 1GiB
+research-agent 116.6MiB / 512MiB
+sandbox-runner 67.58MiB / 384MiB
+vllm-embedding 439.3MiB / 1.465GiB
+# Tổng 16 container chạy lâu (chưa có Langfuse/ClickHouse/Redis/Prometheus/Grafana): 5.30 GiB, Docker Desktop có 7.4 GiB

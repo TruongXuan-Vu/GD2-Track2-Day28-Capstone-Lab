@@ -1,0 +1,13 @@
+# Ghép các phần của nhóm (dùng chung với compose.yaml, compose.models*.yaml, services/mcp/compose.mcp.yml,
+# compose.agent-stack.yaml, compose.agent-integrations.yaml). Chỉ chứa phần sửa khi ghép:
+# - agent-api, init-agent-db cần tới postgres (nằm trên core-net)
+# - init-agent-db chạy bằng superuser: role litellm không có quyền ALTER ROLE agent_state
+#   (Postgres init của vùng 5 đã tạo sẵn DB agent + role agent_state; job này chỉ còn là kiểm lại, idempotent)
+services:
+  init-agent-db:
+    entrypoint: ["psql", "-h", "postgres", "-U", "postgres", "-d", "postgres", "-f", "/init-agent-db.sql"]
+    environment:
+      PGPASSWORD: ${PG_ADMIN_PASSWORD:?}
+    networks: [core-net]
+  agent-api:
+    networks: [default, sandbox, core-net]
