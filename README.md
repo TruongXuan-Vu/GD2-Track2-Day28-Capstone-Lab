@@ -2,7 +2,7 @@
 
 Nhóm 3–6 người dựng lại **toàn bộ** một nền tảng "trợ lý dữ liệu nội bộ" chạy bằng Docker Compose trên laptop, rồi nộp **link repo công khai** lên LMS.
 
-> Repo này **không chứa code chạy được**. Chỉ có đặc tả, pseudo code, hướng dẫn, bộ test chấp nhận (mô tả) và rubric. Compose, Dockerfile, SQL, Python, YAML cấu hình: nhóm tự viết.
+> Đã bổ sung **phần 3 · Mô hình**: Compose cho LiteLLM/vLLM, script tải model/cấp virtual key/kiểm chứng và báo cáo cá nhân. Xem [hướng dẫn chạy phần mô hình](docs/MODELS.md) và [báo cáo](submission/REPORT.md). Các mặt phẳng khác vẫn là đặc tả để nhóm triển khai, chưa phải hệ thống 22 container hoàn chỉnh.
 
 ## Bài toán
 

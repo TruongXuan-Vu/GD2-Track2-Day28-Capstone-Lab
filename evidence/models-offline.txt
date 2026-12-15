@@ -1,0 +1,69 @@
+Section 3 verification evidence
+UTC: 2026-12-15T09:55:59.328664+00:00
+Scope: offline tests / Compose validation; live check expected blocked without Docker Engine.
+
+COMMAND: -m unittest discover -s tests -p test_models*.py -v
+EXIT: 0
+test_batch_size_checked (test_models.ModelsTests.test_batch_size_checked) ... ok
+test_download_uses_shared_revision_and_records_checksums (test_models.ModelsTests.test_download_uses_shared_revision_and_records_checksums) ... ok
+test_embedding_contract (test_models.ModelsTests.test_embedding_contract) ... ok
+test_embedding_network_and_offline_weights (test_models.ModelsTests.test_embedding_network_and_offline_weights) ... ok
+test_gateway_sends_unicode_json_and_authorization (test_models.ModelsTests.test_gateway_sends_unicode_json_and_authorization) ... ok
+test_http_error_does_not_leak_body_or_key (test_models.ModelsTests.test_http_error_does_not_leak_body_or_key) ... ok
+test_init_preserves_secrets_and_team_settings (test_models.ModelsTests.test_init_preserves_secrets_and_team_settings) ... ok
+test_observability_override_routes_match (test_models.ModelsTests.test_observability_override_routes_match) ... ok
+test_reject_invalid_vectors_and_indices (test_models.ModelsTests.test_reject_invalid_vectors_and_indices) ... ok
+test_secret_file_never_overwritten (test_models.ModelsTests.test_secret_file_never_overwritten) ... ok
+test_service_keys_budget_and_idempotency (test_models.ModelsTests.test_service_keys_budget_and_idempotency) ... ok
+test_start_requires_credentials_before_docker (test_models.ModelsTests.test_start_requires_credentials_before_docker) ... ok
+test_yaml_routes_and_embedding_cost (test_models.ModelsTests.test_yaml_routes_and_embedding_cost) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.390s
+
+OK
+
+
+COMMAND: docker compose -f compose.models.yaml -f compose.models.dev.yaml config --quiet
+EXIT: 0
+
+WARNING: Error loading config file: open C:\Users\Hoang\.docker\config.json: Access is denied.
+WARNING: Error loading config file: open C:\Users\Hoang\.docker\config.json: Access is denied.
+
+
+COMMAND: docker version
+EXIT: 1
+Client:
+ Version:           29.9.3
+ API version:       1.56
+ Go version:        go1.26.10
+ Git commit:        5457199
+ Built:             Tue Nov  3 21:46:10 2026
+ OS/Arch:           windows/amd64
+ Context:           default
+
+WARNING: Error loading config file: open C:\Users\Hoang\.docker\config.json: Access is denied.
+failed to connect to the docker API at npipe:////./pipe/docker_engine; check if the path is correct and if the daemon is running: open //./pipe/docker_engine: The system cannot find the file specified.
+
+
+COMMAND: scripts/models.py verify
+EXIT: 1
+
+Gateway unavailable or request timed out
+
+
+COMMAND: git -c safe.directory=C:/Users/Hoang/GD2-Track2-Day28-Capstone-Lab check-ignore .env .llm.env .secrets/agent-api.env models/minilm/model-lock.json .venv-models/Scripts/python.exe
+EXIT: 0
+.env
+.llm.env
+.secrets/agent-api.env
+models/minilm/model-lock.json
+.venv-models/Scripts/python.exe
+
+
+No provider API request succeeded; no live pass is claimed.
+
+Follow-up UTC: 2026-12-15T09:59:16.115005+00:00
+PASS: Compose rendered JSON checked privately: 3 services, merged dependencies, expected DB URL interpolation. No resolved secrets saved.
+Model artifact attempt: small config files downloaded at revision e8f8c211226b894fcb81acc59f3b34ba3efd5f42; weights/tokenizer transfers stalled with ReadTimeout at us.aws.cdn.hf.co.
+Independent requests artifact probe (connect timeout 10s, read timeout 15s) ended in ReadTimeout after 14.7s. Download retry process stopped; no successful model manifest exists.
