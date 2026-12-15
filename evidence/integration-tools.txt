@@ -1,0 +1,19 @@
+# Kiểm tích hợp agent-api /tools/call -> LiteLLM /mcp -> mcp-data/knowledge/actions -> dữ liệu thật — 2026-12-15T15:53:41Z
+# Stack ghép: compose.yaml + compose.models(.light) + services/mcp/compose.mcp.yml + compose.agent-stack + compose.agent-integrations + compose.integration.yaml (20 service)
+# Sự thật đọc độc lập: SQL Postgres nguồn và app.cli sql trên Silver; khách chọn ngẫu nhiên, không viết cứng
+[PASS] viewer read_crm = SQL nguồn | C-1006: 710000000 vs 710000000
+[PASS] viewer read_erp -> 403 | HTTP 403
+[PASS] analyst read_erp = SQL nguồn | 200: 10 vs 10
+[PASS] query_gold = SQL trên Silver (đơn xác nhận) | gold_version=10, gold=2320000000/7, silver=2320000000/7
+[PASS] tool lạ -> 404 | HTTP 404
+[PASS] viewer search_documents chỉ thấy min_role viewer | ['DOC-CREDIT-02', 'DOC-OPS-02', 'DOC-DATA-01', 'DOC-CREDIT-01', 'DOC-ORDER-04']
+[PASS] viewer get_document tài liệu analyst -> bị từ chối | DOC-CREDIT-08: HTTP 200, LỖI: Công cụ get_document từ chối hoặc không xử lý được yêu cầu.
+[PASS] analyst get_document tài liệu analyst -> đọc được | HTTP 200
+[PASS] get_lineage có sự kiện OpenLineage | 200: 5
+[PASS] describe_dataset khớp cột Gold thật | HTTP 200
+[PASS] create_credit_request qua /tools/call bị chặn (phải qua chat + duyệt) | HTTP 409
+
+KẾT QUẢ: ĐẠT
+MCP :28112 không JWT -> 401
+MCP :28113 không JWT -> 401
+MCP :28114 không JWT -> 401

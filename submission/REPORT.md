@@ -1,6 +1,6 @@
 # Báo cáo nhóm
 
-> Bản nháp: hiện mới có phần của vùng 5 · Dữ liệu. Các vùng khác điền vào mục tương ứng.
+> Bản nháp: phần vùng 5 · Dữ liệu và kết quả ghép thử toàn nhóm (mục 12). Báo cáo phần 3 ở phụ lục cuối file. Các vùng khác điền vào mục tương ứng.
 
 ## 1. Tổng quan
 
@@ -12,6 +12,7 @@ Khác biệt so với đặc tả ở phần Dữ liệu:
 |---|---|---|
 | MinIO | **RustFS 1.0.7** (S3-compatible), giữ tên service `minio`, cổng 28103/28104 | MinIO đã ngừng phát hành image cộng đồng: không còn tag nào trên Docker Hub và quay.io khi nhóm kiểm (2026-12-15). Đặc tả cho phép "image S3-compatible bất kỳ ghim phiên bản" |
 | Nạp seed (không quy định) | Job một lần `seed-data`: chỉ nạp khi `crm.accounts` rỗng, seed lấy từ `DATA_SEED` | `make up` từ máy trống phải có dữ liệu; chạy lại không được nạp đè (sẽ lệch Bronze) |
+| Contract (YAML kiểu ODCS) | ODCS v3: `apiVersion`, `kind: DataContract`, `schema[].properties`, `quality` kiểu `sql` với `mustBe: 0`; thêm check cột khai báo phải có trong bảng | Bộ chạy tự viết (DuckDB) đọc đúng cấu trúc ODCS, mỗi query trả về các dòng vi phạm để ghi quarantine |
 | Mật khẩu Debezium | Đọc qua `EnvVarConfigProvider` (`${env:CDC_PASSWORD}`) | Mật khẩu không nằm trong cấu hình connector, topic `_connect_configs` hay log |
 
 Định nghĩa dữ liệu dùng chung: [docs/DATA-DEFINITIONS.md](../docs/DATA-DEFINITIONS.md) (đơn xác nhận = `confirmed` + `paid`; yêu cầu mở = `submitted`).
@@ -26,7 +27,7 @@ Windows 11 Pro, x86_64, Docker Desktop (16 CPU, **7,4 GiB RAM** cấp cho Docker
 
 | Container | RAM đo | `mem_limit` |
 |---|---|---|
-| postgres | 94 MiB | 1 GiB |
+| postgres | 94 MiB | 512 MiB |
 | kafka | 400 MiB | 1,2 GiB |
 | connect (Debezium) | 693 MiB | 1,3 GiB |
 | minio (RustFS) | 55 MiB | 800 MiB |
@@ -36,7 +37,7 @@ Windows 11 Pro, x86_64, Docker Desktop (16 CPU, **7,4 GiB RAM** cấp cho Docker
 | airflow-scheduler | 700 MiB | 1,8 GiB |
 | **Tổng vùng 5** | **~3,2 GiB** | |
 
-Job một lần `seed-data`, `minio-init`, `register-cdc` thoát mã 0.
+Job một lần `seed-data` (256 MiB), `minio-init`, `register-cdc` (128 MiB) thoát mã 0. RAM khi ghép 16 container chạy lâu của nhóm: mục 12.
 
 ## 4. Kết quả kiểm thử
 
@@ -56,9 +57,12 @@ Chạy bằng `python scripts/verify_data.py <cp1|cp2|cp3|docs>` trên hệ th�
 | Vượt trần sme -> `contract_check` failed, `silver_to_gold`/`publish` upstream_failed, Gold giữ nguyên, có quarantine; sửa lại -> công bố lại | đạt | cp3-lakehouse.txt |
 | Thêm khách mới -> có trong Gold; xóa khách có đơn -> mất khỏi Gold và `serving`, contract không fail oan | đạt | cp3-lakehouse.txt |
 | Chạy bronze 2 lần -> số dòng không đổi; chạy gold lại -> không tạo version mới | đạt | cp3-lakehouse.txt |
-| Qdrant `docs` 384 chiều đủ 44 tài liệu; "Ai được phê duyệt hạn mức tín dụng?" -> DOC-CREDIT-01, DOC-CREDIT-03 đứng đầu; viewer không thấy tài liệu `min_role=analyst` | đạt (embedding bằng TEI tạm, xem mục 10) | cp3-docs.txt |
+| Qdrant `docs` 384 chiều đủ 44 tài liệu, embed **qua LiteLLM alias `embed`** (key riêng của pipeline, backend ONNX của vùng 3); "Ai được phê duyệt hạn mức tín dụng?" -> DOC-CREDIT-03, DOC-CREDIT-01 đứng đầu; viewer không thấy tài liệu `min_role=analyst` | đạt | cp3-docs.txt |
+| `contract_check` 422 không retry (`try_number=1`) trên Airflow thật | đạt | cp3-lakehouse.txt |
+| `up` lần hai trên hệ đang chạy: service chạy lâu không restart, dữ liệu và `gold_version` giữ nguyên, cp1–cp3 chạy lại đạt | đạt | cp1-up-twice.txt |
+| Khôi phục OffsetReset: `app.cli reset-bronze` trên RustFS, nạp lại 2536 dòng từ offset 0, Gold chỉ đổi do sự kiện nguồn thật | đạt | cp3-reset-bronze.txt |
 
-Lineage: mỗi bước ghi OpenLineage START/COMPLETE/FAIL kèm `rowCount` vào `lineage/YYYYMMDD/`, xem qua `GET /lineage/events`. Unit test pipeline: 11/11 đạt (`services/pipeline/tests`).
+Lineage: mỗi bước ghi OpenLineage START/COMPLETE/FAIL kèm `rowCount` vào `lineage/YYYYMMDD/`, xem qua `GET /lineage/events`. Unit test pipeline: 13/13 đạt (`services/pipeline/tests`). Sự thật độc lập cho bộ test chấp nhận: `docker compose exec pipeline python -m app.cli sql "<SQL trên Silver>"`.
 
 ## 6. An toàn
 
@@ -83,19 +87,43 @@ Phần Dữ liệu không gọi LLM chat; embedding chạy cục bộ (chi phí 
 7. **Bài "sửa lại sau vi phạm" báo Gold không tăng version**: sửa về đúng giá trị cũ thì nội dung Gold giống bản đã công bố, pipeline (đúng thiết kế) không tạo version mới. Sửa bài kiểm: sửa về một giá trị hợp lệ khác.
 8. **TEI bị OOM ở 1 GiB** vì mở 16 luồng tách token theo số CPU. Sửa: `--tokenization-workers 2`, RAM 2 GiB.
 9. **Script `.sh` hỏng trong container khi git đổi LF -> CRLF** (`core.autocrlf=true` trên Windows). Sửa: `.gitattributes` ép LF cho `*.sh`, `*.sql`.
+10. **Lớp `compose.models.light.yaml` đổi image Postgres** (`pgvector:pg16` -> `0.8.7-pg16`) nên khi ghép, Postgres bị tạo lại; `airflow-scheduler` không có `restart` nên chết hẳn (`the database system is shutting down`), LiteLLM giữ kết nối hỏng (Prisma `P2028`). Sửa: vùng 5 ghim cùng bản `0.8.7-pg16`, service chạy lâu có `restart: unless-stopped`.
 
 ## 10. Hạn chế chưa làm / chưa kiểm chứng (phần Dữ liệu)
 
-- **Embedding mới kiểm bằng TEI tạm thời** (`text-embeddings-inference:cpu-1.8`, chạy ngoài compose), chưa qua LiteLLM alias `embed` và `vllm-embedding` của vùng 2/3. Cần chạy lại `verify_data.py docs` khi có.
+- Embedding đã kiểm qua LiteLLM với backend ONNX nhẹ; chưa kiểm với profile vLLM gốc (máy không đủ RAM). Đổi backend phải index lại Qdrant (runbook trong DATA-DEFINITIONS).
 - **Mô hình `paraphrase-multilingual-MiniLM-L12-v2` chỉ huấn luyện tới 128 token** (TEI báo `Maximum number of tokens per request: 128`). Khi kiểm bằng TEI phải bật `--auto-truncate`, nên phần tài liệu sau 128 token không vào vector. vLLM `--max-model-len 512` nhận đầu vào dài hơn nhưng chất lượng sau 128 token chưa kiểm.
 - Pipeline giả định mỗi topic 1 partition (báo lỗi rõ nếu khác).
 - `AWS_S3_ALLOW_UNSAFE_RENAME=true`: chỉ an toàn vì mỗi bảng Delta có đúng một writer.
 - Pipeline dùng tài khoản gốc của kho S3, chưa tạo user S3 riêng.
-- Docker chỉ có 7,4 GiB RAM: chưa chạy được vùng 5 cùng toàn bộ 22 container trên máy này.
+- Docker chỉ có 7,4 GiB RAM: 16 container chạy lâu (chưa có cụm quan sát) đã dùng 5,3 GiB, nên khó chạy đủ 22 container trên máy này.
 
 ## 11. Đóng góp từng thành viên
 
 _(điền theo TEAM.md và lịch sử git)_
+
+## 12. Ghép thử toàn nhóm (2026-12-15, nhánh `c5` sau khi gộp `main`)
+
+Lệnh: `docker compose -f compose.yaml -f compose.models.yaml -f compose.models.light.yaml -f services/mcp/compose.mcp.yml -f compose.agent-stack.yaml -f compose.agent-integrations.yaml -f compose.integration.yaml --profile data up -d --wait` → 20 service, tất cả healthy hoặc job thoát mã 0. RAM 16 container chạy lâu: **5,30 GiB** (evidence/integration-ram.txt).
+
+| Kiểm tra (không cần key nhà cung cấp) | Kết quả |
+|---|---|
+| agent-api `/tools/call` -> LiteLLM `/mcp` -> mcp-data/knowledge/actions, so với SQL nguồn và SQL trên Silver (khách chọn ngẫu nhiên) | 11/11 đạt (evidence/integration-tools.txt) |
+| Gọi thẳng 3 MCP không có JWT | 401 cả 3 |
+| Pipeline embed 44 tài liệu qua LiteLLM `embed` | đạt (cp3-docs.txt) |
+
+Sửa khi ghép (đã làm trên `c5`): `compose.integration.yaml` (agent-api và init-agent-db vào `core-net`; init-agent-db chạy bằng superuser vì role `litellm` không được `ALTER ROLE agent_state`); `litellm/config.integrations.yaml` thêm `database_url` (thiếu thì virtual key/budget không hoạt động); `scripts/init_env.py` sinh cả secret của vùng 1–4, 6; `describe_dataset` sửa tên cột Gold cho khớp dữ liệu thật; ghim Postgres và thêm `restart`.
+
+Còn thiếu / chưa kiểm được:
+
+| Hạng mục | Tình trạng | Ai |
+|---|---|---|
+| `make up/test/verify/stop/status` | **chưa có** (Makefile chỉ có `models-*`); grader chạy `make up && make test` | Platform / Tích hợp |
+| Bộ test chấp nhận 10 case (`tests/ACCEPTANCE.md`) | **chưa có code** | vùng 6 |
+| `/chat`, duyệt người, A2A research | chưa kiểm: cần `LLM_API_KEY` trong `.llm.env` | nhóm cấp key |
+| Quan sát (Prometheus, Grafana 14 panel, Langfuse) | chỉ ở nhánh `Minh-cp6`, **chưa vào `main`**; Prometheus chỉ ở `obs-net` nên không tới target; `/metrics` của agent/research/sandbox cần bearer `METRICS_TOKEN`, Qdrant cần `api-key`, `prometheus.yml` chưa có; Langfuse thiếu thông tin đăng nhập S3 (RustFS user `lakeadmin`) và `CLICKHOUSE_MIGRATION_URL`; chưa có `mem_limit` | vùng 6 |
+| Cấp virtual key | 2 script chồng nhau: `models.py keys` ghi `.secrets/*.env`, compose đọc `.env`; `configure-gateway.ps1` cấp quyền MCP (thiếu thì `/mcp` trả 403) và có thể sinh thêm key trùng | vùng 2/3 thống nhất, gom vào `make up` |
+| Lỗi tool trả HTTP 200 kèm chuỗi `LỖI: …` | `/tools/call` chỉ trả 403/404 khi agent tự chặn; MCP từ chối vẫn ra 200 | vùng 1 cân nhắc |
 
 ---
 

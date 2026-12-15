@@ -24,3 +24,5 @@ Các API đọc của pipeline (`/facts`, `/gold/region_summary`) luôn trả s�
 | Đổi seed dữ liệu mẫu | `seed-data` in `bỏ qua: crm.accounts đã có …` | `docker compose down -v` rồi dựng lại với `DATA_SEED=<n>` |
 
 Giới hạn: phát hiện reset dựa trên high watermark nhỏ hơn offset đã xử lý; nếu topic tạo lại có nhiều message hơn bronze đã có thì không phát hiện được, khi đó chạy `reset-bronze` thủ công.
+
+Đổi backend embedding (ví dụ vLLM float32 <-> ONNX INT8) làm vector cũ và vector truy vấn lệch nhau: xóa collection rồi chạy lại các bước docs (`curl -X DELETE -H "api-key: …" http://127.0.0.1:28107/collections/docs`, sau đó DAG `day28_docs_pipeline` hoặc `POST /steps/docs_embed`). `docs_embed` chỉ embed tài liệu đổi revision nên không tự phát hiện việc đổi model.

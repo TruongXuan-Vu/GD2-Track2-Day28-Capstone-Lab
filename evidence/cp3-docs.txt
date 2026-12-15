@@ -1,7 +1,7 @@
-# verify_data.py docs — chạy lúc 2026-12-15T12:48:33+00:00
+# verify_data.py docs — chạy lúc 2026-12-15T15:50:03+00:00
 ## CP3 · Tài liệu -> Qdrant
 [PASS] collection docs 384 chiều, đủ tài liệu | size=384, points=44, nguồn=44
-[PASS] tìm 'Ai được phê duyệt hạn mức tín dụng?' -> tài liệu tín dụng đứng đầu | [{"doc_id": "DOC-CREDIT-01", "title": "Điều kiện nâng hạn mức tín dụng", "min_role": "viewer", "score": 0.5482}, {"doc_id": "DOC-CREDIT-03", "title": "Thẩm quyền phê duyệt hạn mức tín dụng", "min_role": "viewer", "score": 0.5421}, {"doc_id": "DOC-CREDIT-07", "title": "Tạm dừng hạn mức khi quá hạn thanh toán", "min_role": "viewer", "score": 0.463}]
+[PASS] tìm 'Ai được phê duyệt hạn mức tín dụng?' -> tài liệu tín dụng đứng đầu | [{"doc_id": "DOC-CREDIT-03", "title": "Thẩm quyền phê duyệt hạn mức tín dụng", "min_role": "viewer", "score": 0.5388}, {"doc_id": "DOC-CREDIT-01", "title": "Điều kiện nâng hạn mức tín dụng", "min_role": "viewer", "score": 0.5289}, {"doc_id": "DOC-CREDIT-07", "title": "Tạm dừng hạn mức khi quá hạn thanh toán", "min_role": "viewer", "score": 0.4594}]
 [PASS] viewer không thấy tài liệu min_role cao hơn; analyst thấy | viewer lộ: [], analyst thấy: ['DOC-CREDIT-08', 'DOC-DATA-04']
 
 KẾT QUẢ: ĐẠT

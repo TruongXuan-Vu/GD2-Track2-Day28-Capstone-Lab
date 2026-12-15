@@ -4,6 +4,7 @@ name: vin-day28
 
 x-airflow: &airflow
   image: apache/airflow:2.11.1-python3.11
+  restart: unless-stopped
   profiles: ["data"]
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
@@ -25,7 +26,8 @@ x-airflow: &airflow
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    image: pgvector/pgvector:0.8.7-pg16  # cùng bản ghim với compose.models.light.yaml (vùng 3)
     profiles: ["core", "data"]
     command: [postgres, -c, wal_level=logical, -c, max_replication_slots=4, -c, max_wal_senders=4]
     environment:
@@ -54,6 +56,7 @@ services:
     build: ./services/pipeline
     profiles: ["core", "data"]
     command: ["python", "/seed/load_seed.py"]
+    mem_limit: 256m
     environment:
       DATA_SEED: ${DATA_SEED:-28}
       PG_DSN: host=postgres dbname=capstone user=postgres password=${PG_ADMIN_PASSWORD:?}
@@ -65,6 +68,7 @@ services:
     restart: "no"
 
   kafka:
+    restart: unless-stopped
     image: apache/kafka:3.9.1
     profiles: ["core", "data"]
     environment:
@@ -97,6 +101,7 @@ services:
   # Kho S3 cho lakehouse. MinIO đã ngừng phát hành image cộng đồng (không còn trên Docker Hub/quay.io),
   # nên dùng RustFS (S3-compatible, cùng cổng 9000/9001). Giữ tên service "minio" để các vùng khác trỏ http://minio:9000.
   minio:
+    restart: unless-stopped
     image: rustfs/rustfs:1.0.7
     profiles: ["core", "data"]
     environment:
@@ -119,6 +124,7 @@ services:
   minio-init:  # chạy một lần: tạo 3 bucket; PUT bucket đã có vẫn trả 200 nên chạy lại không lỗi
     image: rustfs/rustfs:1.0.7
     profiles: ["core", "data"]
+    mem_limit: 128m
     entrypoint: ["sh", "-c", "for b in lake artifacts langfuse; do curl -fsS --aws-sigv4 aws:amz:us-east-1:s3 --user \"lakeadmin:$$S3_SECRET\" -X PUT http://minio:9000/$$b && echo \"bucket $$b ok\" || exit 1; done"]
     environment:
       S3_SECRET: ${MINIO_ROOT_PASSWORD:?}
@@ -128,6 +134,7 @@ services:
     restart: "no"
 
   qdrant:
+    restart: unless-stopped
     image: qdrant/qdrant:v1.20.3
     profiles: ["core", "data"]
     environment:
@@ -145,6 +152,7 @@ services:
       retries: 20
 
   connect:
+    restart: unless-stopped
     image: quay.io/debezium/connect:3.2.0.Final
     profiles: ["data"]
     environment:
@@ -178,6 +186,7 @@ services:
   register-cdc:  # chạy một lần; PUT .../config là idempotent (POST lần 2 sẽ lỗi 409)
     image: quay.io/debezium/connect:3.2.0.Final
     profiles: ["data"]
+    mem_limit: 128m
     entrypoint: ["bash", "-c", "curl -fsS -X PUT -H 'Content-Type: application/json' --data @/register/vin-cdc.json http://connect:8083/connectors/vin-cdc/config && echo"]
     volumes:
       - ./infra/debezium:/register:ro
@@ -188,6 +197,7 @@ services:
     restart: "no"
 
   pipeline:
+    restart: unless-stopped
     build: ./services/pipeline
     profiles: ["data"]
     environment:

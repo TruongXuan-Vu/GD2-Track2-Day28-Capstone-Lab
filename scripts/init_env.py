@@ -1,9 +1,10 @@
-"""Sinh bí mật ngẫu nhiên vào .env cho các service phần Dữ liệu (vùng 5).
+"""Sinh bí mật ngẫu nhiên vào .env cho mọi service của nhóm (không gồm key nhà cung cấp LLM).
 
 Dùng: python scripts/init_env.py [--env .env]
 - Chỉ điền biến đang trống hoặc chưa có; giá trị đã có được giữ nguyên (chạy lại an toàn).
 - Không bao giờ in giá trị ra màn hình.
-- Biến của vùng khác (LiteLLM master key, JWT, sandbox, A2A, user, key LLM) để vùng đó tự sinh.
+- Không sinh: key nhà cung cấp LLM (.llm.env, nhóm tự điền) và virtual key LiteLLM
+  (AGENT_/RESEARCH_LITELLM_API_KEY, MCP_EMBED_API_KEY, PIPELINE_LLM_KEY: cấp bằng `scripts/models.py keys`).
 """
 import argparse
 import os
@@ -19,10 +20,28 @@ DATA_SECRETS = [
     # MinIO, Qdrant, API pipeline, Airflow (tài khoản web + khóa phiên)
     "MINIO_ROOT_PASSWORD", "QDRANT_API_KEY", "PIPELINE_TOKEN", "AIRFLOW_ADMIN_PASSWORD", "AIRFLOW_SECRET_KEY",
 ]
+TEAM_SECRETS = [
+    # Gateway, agent, MCP (vùng 1-4)
+    "LITELLM_MASTER_KEY", "LITELLM_SALT_KEY", "JWT_SECRET", "APPROVAL_SECRET", "METRICS_TOKEN",
+    "SANDBOX_TOKEN", "A2A_TOKEN", "ANALYST_PASSWORD", "VIEWER_PASSWORD",
+    # Quan sát (vùng 6)
+    "GRAFANA_ADMIN_PASSWORD", "REDIS_PASSWORD", "CLICKHOUSE_PASSWORD",
+    "LANGFUSE_SALT", "LANGFUSE_ENCRYPTION_KEY", "LANGFUSE_NEXTAUTH_SECRET",
+]
+SECRETS = DATA_SECRETS + TEAM_SECRETS
+FORMATS = {  # định dạng bắt buộc của từng phần mềm; còn lại 32 ký tự hex
+    "LITELLM_MASTER_KEY": lambda: "sk-" + secrets.token_hex(24),
+    "LITELLM_SALT_KEY": lambda: "sk-" + secrets.token_hex(24),
+    "LANGFUSE_ENCRYPTION_KEY": lambda: secrets.token_hex(32),  # Langfuse đòi đúng 64 ký tự hex
+}
 LINE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 
 
-def fill(text, names=DATA_SECRETS):
+def new_secret(name):
+    return FORMATS.get(name, lambda: secrets.token_hex(16))()
+
+
+def fill(text, names=SECRETS):
     """Trả (văn bản mới, danh sách biến vừa sinh)."""
     out, seen, made = [], set(), []
     for line in text.splitlines():
@@ -30,12 +49,12 @@ def fill(text, names=DATA_SECRETS):
         if m and m.group(1) in names:
             seen.add(m.group(1))
             if not m.group(2).strip():
-                line = f"{m.group(1)}={secrets.token_hex(16)}"
+                line = f"{m.group(1)}={new_secret(m.group(1))}"
                 made.append(m.group(1))
         out.append(line)
     for name in names:
         if name not in seen:
-            out.append(f"{name}={secrets.token_hex(16)}")
+            out.append(f"{name}={new_secret(name)}")
             made.append(name)
     return "\n".join(out) + "\n", made
 
