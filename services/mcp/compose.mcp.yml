@@ -1,0 +1,87 @@
+# Fragment compose cho 3 MCP server (phần 4).
+# Cách dùng: gộp với compose nền của nhóm, ví dụ
+#   docker compose -f docker-compose.yml -f services/mcp/compose.mcp.yml up -d
+# Giả định compose nền có các network agents-net, core-net và service postgres,
+# pipeline, litellm, qdrant. Chỉnh hostname/cổng nội bộ cho khớp compose nền nếu khác.
+#
+# Biến cần có trong .env: JWT_SECRET, APP_DB_PASSWORD, PIPELINE_TOKEN,
+# QDRANT_API_KEY, LITELLM_MASTER_KEY (hoặc MCP_EMBED_API_KEY).
+
+x-mcp-common: &mcp-common
+  restart: unless-stopped
+  mem_limit: 384m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+    interval: 10s
+    timeout: 3s
+    retries: 12
+    start_period: 5s
+
+services:
+  mcp-data:
+    <<: *mcp-common
+    build:
+      context: ./services/mcp
+      args:
+        SERVICE: mcp_data
+    image: vin-day28/mcp-data:local
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ISSUER: vin-day28
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: capstone
+      MCP_DB_USER: agent_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      PIPELINE_URL: ${PIPELINE_URL:-http://pipeline:8000}
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN}
+    ports:
+      - "127.0.0.1:28112:8000"
+    networks:
+      - agents-net
+      - core-net
+
+  mcp-knowledge:
+    <<: *mcp-common
+    build:
+      context: ./services/mcp
+      args:
+        SERVICE: mcp_knowledge
+    image: vin-day28/mcp-knowledge:local
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ISSUER: vin-day28
+      LITELLM_URL: ${LITELLM_URL:-http://litellm:4000}
+      LITELLM_API_KEY: ${MCP_EMBED_API_KEY:-}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
+      QDRANT_COLLECTION: docs
+      EMBED_MODEL: embed
+      EMBED_DIM: "384"
+    ports:
+      - "127.0.0.1:28113:8000"
+    networks:
+      - agents-net
+      - core-net
+
+  mcp-actions:
+    <<: *mcp-common
+    build:
+      context: ./services/mcp
+      args:
+        SERVICE: mcp_actions
+    image: vin-day28/mcp-actions:local
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ISSUER: vin-day28
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: capstone
+      MCP_DB_USER: agent_app
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:28114:8000"
+    networks:
+      - agents-net
+      - core-net
