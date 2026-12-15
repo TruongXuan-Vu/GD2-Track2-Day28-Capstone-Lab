@@ -1,0 +1,22 @@
+services:
+  litellm:
+    environment:
+      EMBED_API_BASE: ${EMBED_API_BASE:-http://vllm-embedding:8000/v1}
+      MCP_DATA_URL: ${MCP_DATA_URL:-http://mcp-data:8000/mcp}
+      MCP_KNOWLEDGE_URL: ${MCP_KNOWLEDGE_URL:-http://mcp-knowledge:8000/mcp}
+      MCP_ACTIONS_URL: ${MCP_ACTIONS_URL:-http://mcp-actions:8000/mcp}
+    volumes:
+      - ./litellm/config.integrations.yaml:/app/config.yaml:ro
+    networks:
+      - default
+      - models
+  agent-api:
+    environment:
+      MCP_ENABLED: "true"
+  research-agent:
+    environment:
+      MCP_ENABLED: "true"
+
+networks:
+  models:
+    internal: true

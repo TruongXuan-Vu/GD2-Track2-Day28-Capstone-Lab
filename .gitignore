@@ -5,9 +5,14 @@
 *.pem
 *.key
 volumes/
+/models/
 .work/
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 .DS_Store
 data/generated/
+models/
+.secrets/
+.venv-models/

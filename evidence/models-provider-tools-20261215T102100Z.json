@@ -1,0 +1,11 @@
+{
+  "time_utc": "2026-12-15T10:20:58.923322+00:00",
+  "scope": "direct-provider-function-protocol-probe",
+  "gateway_verified": false,
+  "synthetic_tool_result": true,
+  "passed": false,
+  "last_http_status": 402,
+  "error_type": "HTTPError",
+  "requests_usage": [],
+  "sum_reported_cost_usd": 0
+}

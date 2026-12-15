@@ -1,0 +1,37 @@
+name: vin-day28-agent-dev
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: litellm
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD:?set in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - pg-dev:/var/lib/postgresql/data
+    mem_limit: 1g
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    env_file: .llm.env
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set in .env}
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?set in .env}@postgres:5432/litellm
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    ports:
+      - "127.0.0.1:28108:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 2g
+
+volumes:
+  pg-dev:

@@ -2,7 +2,7 @@
 
 | Họ tên | MSSV | GitHub | Vai chính | Vai phụ |
 |---|---|---|---|---|
-| _(điền)_ | | | | |
+| hoangnguyenai (cần bổ sung họ tên theo danh sách lớp) | Chưa cung cấp | hoangnguyenai | Phần 3 · Mô hình: API chat, LiteLLM aliases, embedding vLLM/MiniLM | Kiểm thử và tài liệu bàn giao mô hình |
 
 Vai gợi ý (nhóm 3 người gộp bớt, nhóm 6 người tách riêng):
 - **Platform**: compose, mạng, volume, healthcheck, `make up`, secret/env.

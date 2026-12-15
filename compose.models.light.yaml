@@ -1,0 +1,30 @@
+# Low-memory fallback authorized by the user; retain service DNS and alias embed.
+services:
+  vllm-embedding:
+    image: vin-day28-embedding-onnx:local
+    build:
+      context: ./services/embedding
+    pull_policy: build
+    command: [python, -m, uvicorn, app:app, --host, "0.0.0.0", --port, "8000", --no-access-log]
+    environment:
+      MODEL_DIRECTORY: /models/minilm
+      OMP_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    volumes:
+      - ./models/minilm-onnx:/models/minilm:ro
+    mem_limit: 1500m
+    shm_size: 64m
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "65534:65534"
+  litellm:
+    image: vin-day28-litellm:1.111.0-local
+    build:
+      context: ./services/gateway
+    pull_policy: build
+    mem_limit: 1g
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16
+    mem_limit: 512m

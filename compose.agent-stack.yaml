@@ -1,0 +1,85 @@
+x-agent-stack-service: &agent-stack-service
+  image: vin-day28-agent-services:dev
+  mem_limit: 512m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+    interval: 5s
+    timeout: 3s
+    retries: 18
+    start_period: 5s
+
+services:
+  init-agent-db:
+    image: pgvector/pgvector:pg16
+    entrypoint: ["psql", "-h", "postgres", "-U", "litellm", "-d", "litellm", "-f", "/init-agent-db.sql"]
+    environment:
+      PGPASSWORD: ${LITELLM_DB_PASSWORD:?set in .env}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:?set in .env}
+    volumes:
+      - ./agent_stack/init-agent-db.sql:/init-agent-db.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 128m
+
+  agent-api:
+    <<: *agent-stack-service
+    build: ./agent_stack
+    command: ["uvicorn", "day28.agent:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      AGENT_DB_DSN: postgresql://agent_state:${AGENT_DB_PASSWORD:?set in .env}@postgres:5432/agent
+      AGENT_LITELLM_API_KEY: ${AGENT_LITELLM_API_KEY:?set in .env}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      APPROVAL_SECRET: ${APPROVAL_SECRET:?set in .env}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:?set in .env}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD:?set in .env}
+      A2A_TOKEN: ${A2A_TOKEN:?set in .env}
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?set in .env}
+      METRICS_TOKEN: ${METRICS_TOKEN:?set in .env}
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
+    ports:
+      - "127.0.0.1:28101:8000"
+    networks:
+      - default
+      - sandbox
+    depends_on:
+      init-agent-db:
+        condition: service_completed_successfully
+      litellm:
+        condition: service_started
+
+  research-agent:
+    <<: *agent-stack-service
+    command: ["uvicorn", "day28.research:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      RESEARCH_LITELLM_API_KEY: ${RESEARCH_LITELLM_API_KEY:?set in .env}
+      A2A_TOKEN: ${A2A_TOKEN:?set in .env}
+      METRICS_TOKEN: ${METRICS_TOKEN:?set in .env}
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+    ports:
+      - "127.0.0.1:28111:8000"
+    depends_on:
+      litellm:
+        condition: service_started
+
+  sandbox-runner:
+    <<: *agent-stack-service
+    user: "0:0"
+    command: ["uvicorn", "day28.sandbox:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:?set in .env}
+      METRICS_TOKEN: ${METRICS_TOKEN:?set in .env}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-python:3.12-slim}
+    networks:
+      - sandbox
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 384m
+
+networks:
+  sandbox:
+    internal: true

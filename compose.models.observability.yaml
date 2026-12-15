@@ -1,0 +1,9 @@
+# Add this override after the team's Langfuse is healthy and project keys exist.
+services:
+  litellm:
+    volumes:
+      - ./config/litellm/models.observability.yaml:/app/config.yaml:ro
+    environment:
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?Set Langfuse project public key}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?Set Langfuse project secret key}

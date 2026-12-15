@@ -1,0 +1,98 @@
+{
+  "time_utc": "2026-12-15T13:32:19.955695+00:00",
+  "scope": "section-3-final-running-cpu-stack",
+  "services": {
+    "postgres": {
+      "health": "healthy",
+      "image": "pgvector/pgvector:0.8.7-pg16",
+      "image_id": "sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f",
+      "oom_killed": false
+    },
+    "vllm-embedding": {
+      "health": "healthy",
+      "image": "vin-day28-embedding-onnx:local",
+      "image_id": "sha256:f5656150158139bf16ea60798ce2154e579d37f352a5e28756c53cf0cf360e38",
+      "oom_killed": false
+    },
+    "litellm": {
+      "health": "healthy",
+      "image": "vin-day28-litellm:1.111.0-local",
+      "image_id": "sha256:0907ff39bef62e1e0ff62deab98523974c1ac6b1924824dcba79a5da9074cfb5",
+      "oom_killed": false
+    }
+  },
+  "stats": [
+    {
+      "Name": "vin-day28-postgres-1",
+      "MemUsage": "79.01MiB / 512MiB",
+      "CPUPerc": "11.50%"
+    },
+    {
+      "Name": "vin-day28-vllm-embedding-1",
+      "MemUsage": "436.7MiB / 1.465GiB",
+      "CPUPerc": "0.18%"
+    },
+    {
+      "Name": "vin-day28-litellm-1",
+      "MemUsage": "803.8MiB / 1GiB",
+      "CPUPerc": "0.21%"
+    }
+  ],
+  "packages": {
+    "litellm": {
+      "litellm": "1.111.0",
+      "litellm-proxy": "1.111.0",
+      "prisma": "0.11.0",
+      "langfuse": "4.18.0",
+      "fastapi": "0.168.1",
+      "uvicorn": "0.57.0",
+      "prometheus-client": "0.26.0"
+    },
+    "vllm-embedding": {
+      "onnxruntime": "1.22.0",
+      "numpy": "2.2.6",
+      "tokenizers": "0.21.1",
+      "fastapi": "0.115.12",
+      "uvicorn": "0.34.2"
+    }
+  },
+  "key_metadata": {
+    "agent-api": {
+      "key_alias": "day28-agent-api",
+      "models": [
+        "llm",
+        "embed"
+      ],
+      "max_budget": 1.0,
+      "spend": 0.0001782
+    },
+    "research-agent": {
+      "key_alias": "day28-research-agent",
+      "models": [
+        "llm",
+        "embed"
+      ],
+      "max_budget": 0.5,
+      "spend": 1.83e-05
+    },
+    "pipeline": {
+      "key_alias": "day28-pipeline",
+      "models": [
+        "embed"
+      ],
+      "max_budget": 0.05,
+      "spend": 0.0
+    },
+    "mcp-knowledge": {
+      "key_alias": "day28-mcp-knowledge",
+      "models": [
+        "embed"
+      ],
+      "max_budget": 0.05,
+      "spend": 0.0
+    }
+  },
+  "gateway_recorded_spend_usd": 0.0001965,
+  "no_managed_secrets_in_gateway_logs": true,
+  "note": "Spend is the LiteLLM recorded cumulative spend at this timestamp, not total account/provider expenditure."
+}

@@ -1,0 +1,15 @@
+{
+  "time_utc": "2026-12-15T10:05:51.126850+00:00",
+  "scope": "direct-provider-probe-only",
+  "provider": "openrouter",
+  "gateway_verified": false,
+  "http_status": 200,
+  "nonempty_answer": true,
+  "passed": true,
+  "usage": {
+    "prompt_tokens": 17,
+    "completion_tokens": 11,
+    "total_tokens": 28,
+    "cost": 9.15e-06
+  }
+}
