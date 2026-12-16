@@ -6,7 +6,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from models import ROOT, SERVICES, Gateway, master_gateway, provision_keys, read_env, validate_embeddings
+from models import ROOT, SERVICES, Gateway, master_gateway, provision_keys, read_env, service_key, validate_embeddings
 
 COMPOSE = ["docker", "compose", "-f", "compose.models.yaml", "-f", "compose.models.dev.yaml", "-f", "compose.models.light.yaml"]
 
@@ -62,15 +62,15 @@ else:
     # Inspect each key's own metadata without putting the key in URL/query logs.
     budgets = {}
     for name, (allowed_models, expected_budget) in SERVICES.items():
-        key = read_env(ROOT / ".secrets" / (name + ".env"))["LITELLM_API_KEY"]
+        key = service_key(name)
         payload = Gateway(master.base, key).request("/key/info")
         info = payload.get("info", payload)
         assert float(info["max_budget"]) == expected_budget, name
         assert sorted(info["models"]) == sorted(allowed_models), name
         budgets[name] = {"max_budget_usd": info["max_budget"], "models": info["models"], "spend_usd": info.get("spend", 0)}
     checks.append("four_distinct_service_keys_with_persisted_budgets")
-    saved_keys = {name: (ROOT / ".secrets" / (name + ".env")).read_bytes() for name in SERVICES}
-    assert len({read_env(ROOT / ".secrets" / (name + ".env"))["LITELLM_API_KEY"] for name in SERVICES}) == 4
+    saved_keys = {name: service_key(name) for name in SERVICES}
+    assert len({service_key(name) for name in SERVICES}) == 4
     command(COMPOSE + ["restart", "litellm"])
     deadline = time.monotonic() + 120
     while True:
@@ -86,13 +86,13 @@ else:
                 raise
             time.sleep(2)
     provision_keys()
-    assert all((ROOT / ".secrets" / (name + ".env")).read_bytes() == saved_keys[name] for name in SERVICES)
-    key = read_env(ROOT / ".secrets/pipeline.env")["LITELLM_API_KEY"]
+    assert all(service_key(name) == saved_keys[name] for name in SERVICES)
+    key = service_key("pipeline")
     response = Gateway(master.base, key).request("/v1/embeddings", {"model": "embed", "input": ["Kiểm tra sau khi khởi động lại."]})
     validate_embeddings(response, 1)
     checks.append("gateway_restart_keeps_keys_and_embedding_route")
     for name in SERVICES:
-        key = read_env(ROOT / ".secrets" / (name + ".env"))["LITELLM_API_KEY"]
+        key = service_key(name)
         payload = Gateway(master.base, key).request("/key/info")
         budgets[name]["spend_usd"] = payload.get("info", payload).get("spend", 0)
     # Copy only aggregate resource fields; never save inspect's environment.
@@ -100,7 +100,7 @@ else:
     stats = [{k: row.get(k) for k in ("Name", "MemUsage", "MemPerc", "CPUPerc")}
              for row in map(json.loads, raw.splitlines())]
     logs = command(COMPOSE + ["logs", "--no-color", "litellm"])
-    for path in [ROOT / ".env", ROOT / ".llm.env", *(ROOT / ".secrets").glob("*.env")]:
+    for path in [ROOT / ".env", ROOT / ".llm.env"]:
         for name, secret in read_env(path).items():
             if any(marker in name.upper() for marker in ("KEY", "PASSWORD", "SECRET", "TOKEN")) and len(secret) >= 16:
                 assert secret not in logs, "Secret found in gateway logs"

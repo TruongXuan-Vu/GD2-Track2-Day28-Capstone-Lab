@@ -24,6 +24,18 @@ SERVICES = {
     "pipeline": (["embed"], 0.05),
     "mcp-knowledge": (["embed"], 0.05),
 }
+# Giá trị key sinh sẵn trong .env (scripts/init_env.py); compose đọc đúng các biến này.
+KEY_ENV = {
+    "agent-api": "AGENT_LITELLM_API_KEY",
+    "research-agent": "RESEARCH_LITELLM_API_KEY",
+    "pipeline": "PIPELINE_EMBED_API_KEY",
+    "mcp-knowledge": "KNOWLEDGE_EMBED_API_KEY",
+}
+# require_key_mcp_access_defined: key chỉ gọi được MCP server được cấp ở đây
+MCP_GRANTS = {
+    "agent-api": ["mcp_data", "mcp_knowledge", "mcp_actions"],
+    "research-agent": ["mcp_knowledge"],
+}
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -143,25 +155,52 @@ def master_gateway() -> Gateway:
     return Gateway(os.environ.get("LITELLM_BASE_URL", "http://127.0.0.1:28108"), key)
 
 
+def service_key(service: str) -> str:
+    key = read_env(ROOT / ".env").get(KEY_ENV[service])
+    if not key:
+        raise ValueError(f"{KEY_ENV[service]} trống trong .env; chạy python scripts/init_env.py")
+    return key
+
+
+def mcp_server_ids(master: Gateway) -> dict[str, str]:
+    rows = master.request("/v1/mcp/server")
+    ids = {row.get("server_name"): row.get("server_id") for row in rows if isinstance(row, dict)}
+    missing = {name for grants in MCP_GRANTS.values() for name in grants} - {k for k, v in ids.items() if v}
+    if missing:
+        raise RuntimeError(f"LiteLLM chưa nạp MCP server: {', '.join(sorted(missing))}")
+    return ids
+
+
 def provision_keys() -> None:
+    """Idempotent: đăng ký đúng giá trị key trong .env vào LiteLLM; key đã có thì chỉ cập nhật quyền/ngân sách."""
     master = master_gateway()
+    servers = mcp_server_ids(master)
     for service, (models, budget) in SERVICES.items():
-        path = ROOT / ".secrets" / (service + ".env")
-        existing = read_env(path).get("LITELLM_API_KEY")
-        if existing:
-            Gateway(master.base, existing).request("/v1/models")
-            print(f"{service}: existing virtual key valid (not rotated)")
+        key = service_key(service)
+        alias = "day28-" + service
+        body = {"key": key, "key_alias": alias, "models": models, "max_budget": budget,
+                "metadata": {"service": service}}
+        if service in MCP_GRANTS:
+            body["object_permission"] = {"mcp_servers": [servers[name] for name in MCP_GRANTS[service]]}
+        try:
+            Gateway(master.base, key).request("/key/info")  # chính key tự hỏi: không đưa key vào URL
+            exists = True
+        except ApiError as error:
+            if error.status not in (400, 401, 403, 404):
+                raise
+            exists = False
+        if exists:
+            # Không gửi key_alias khi cập nhật: alias đã gắn với key này
+            master.request("/key/update", {k: v for k, v in body.items() if k != "key_alias"})
+            print(f"{service}: key đã có, cập nhật quyền và ngân sách USD {budget:.2f}")
             continue
-        # No duration: lifetime budget does not silently reset on reruns.
-        response = master.request("/key/generate", {
-            "key_alias": "day28-" + service, "models": models,
-            "max_budget": budget, "metadata": {"service": service},
-        })
-        key = response.get("key")
-        if not isinstance(key, str) or not key.startswith("sk-"):
-            raise ValueError("Key generation returned no valid virtual key")
-        private_write(path, f"LITELLM_API_KEY={key}\nLITELLM_BASE_URL=http://litellm:4000/v1\n")
-        print(f"{service}: virtual key saved privately, budget USD {budget:.2f}")
+        try:  # .env đổi key nhưng DB còn key cũ cùng alias: xóa key cũ để alias không trùng
+            master.request("/key/delete", {"key_aliases": [alias]})
+        except ApiError:
+            pass
+        # Không đặt duration: ngân sách trọn đời, không tự reset khi chạy lại
+        master.request("/key/generate", body)
+        print(f"{service}: đã đăng ký virtual key, ngân sách USD {budget:.2f}")
 
 
 def validate_embeddings(response: dict, count: int) -> None:
@@ -196,10 +235,7 @@ def verify() -> None:
     checks.append("model_aliases")
     clients = {}
     for service in SERVICES:
-        key = read_env(ROOT / ".secrets" / (service + ".env")).get("LITELLM_API_KEY")
-        if not key:
-            raise ValueError("Missing service virtual keys; run keys first")
-        clients[service] = Gateway(master.base, key)
+        clients[service] = Gateway(master.base, service_key(service))
     texts = ["Ai được phê duyệt hạn mức tín dụng?", "Điều kiện nâng hạn mức cho khách hàng."]
     for service in ("pipeline", "mcp-knowledge"):
         validate_embeddings(clients[service].request("/v1/embeddings", {

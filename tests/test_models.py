@@ -78,22 +78,30 @@ class ModelsTests(unittest.TestCase):
 
     def test_service_keys_budget_and_idempotency(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ops, "ROOT", Path(directory)):
+            (Path(directory) / ".env").write_text("".join(
+                f"{name}=sk-test-only-{service}\n" for service, name in ops.KEY_ENV.items()))
             master = MagicMock()
             master.base = "http://gateway"
-            master.request.return_value = {"key": "sk-test-only-not-a-credential"}
+            servers = [{"server_name": n, "server_id": "id-" + n} for n in ("mcp_data", "mcp_knowledge", "mcp_actions")]
+            master.request.side_effect = lambda path, body=None: servers if path == "/v1/mcp/server" else {}
             with patch.object(ops, "master_gateway", return_value=master), patch.object(ops, "Gateway") as client:
+                client.return_value.request.side_effect = ops.ApiError(401)  # lần 1: key chưa có trong LiteLLM
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     ops.provision_keys()
+                    client.return_value.request.side_effect = None  # lần 2: key đã có
                     ops.provision_keys()
                 self.assertNotIn("sk-test", output.getvalue())
-                self.assertEqual(master.request.call_count, 4)
-                self.assertEqual(client.return_value.request.call_count, 4)
-                for call, (service, (models, budget)) in zip(master.request.call_args_list, ops.SERVICES.items()):
-                    body = call.args[1]
+                paths = [c.args[0] for c in master.request.call_args_list]
+                self.assertEqual(paths.count("/key/generate"), 4)
+                self.assertEqual(paths.count("/key/update"), 4)
+                generated = [c.args[1] for c in master.request.call_args_list if c.args[0] == "/key/generate"]
+                for body, (service, (models, budget)) in zip(generated, ops.SERVICES.items()):
+                    self.assertEqual(body["key"], f"sk-test-only-{service}")
                     self.assertEqual(body["models"], models)
                     self.assertEqual(body["max_budget"], budget)
                     self.assertNotIn("budget_duration", body)
-                    self.assertTrue((Path(directory) / ".secrets" / (service + ".env")).exists())
+                    grants = body.get("object_permission", {}).get("mcp_servers")
+                    self.assertEqual(grants, ["id-" + n for n in ops.MCP_GRANTS[service]] if service in ops.MCP_GRANTS else None)
 
     def test_http_error_does_not_leak_body_or_key(self):
         error = urllib.error.HTTPError("http://gateway", 401, "sensitive", {}, io.BytesIO(b"secret-body"))
