@@ -1,0 +1,83 @@
+# CP6 · SLO recording + alert rules
+# Theo pseudocode/06-observability.md. Dùng tên metric bắt buộc trong docs/API-SPEC.md:
+#   day28_agent_chats_total{outcome}, day28_agent_chat_seconds (histogram),
+#   day28_pipeline_steps_total{step,outcome}
+#
+# Chú ý quan trọng (ghi rõ trong pseudocode): KHÔNG dùng "thời gian từ lần
+# publish cuối" làm cảnh báo độ tươi dữ liệu — Gold chỉ đổi khi nguồn đổi,
+# hệ thống nhàn rỗi sẽ báo sai. PipelineStalled dưới đây canh theo nhịp tim
+# của bước "bronze" (phải chạy định kỳ dù không có thay đổi), không canh
+# theo gold_version.
+
+groups:
+  - name: day28-availability
+    rules:
+      - record: day28:availability_1h
+        expr: >
+          sum(rate(day28_agent_chats_total{outcome="success"}[1h]))
+          /
+          sum(rate(day28_agent_chats_total[1h]))
+
+      - alert: AgentAvailabilityLow
+        expr: >
+          day28:availability_1h < 0.99
+          and
+          sum(rate(day28_agent_chats_total[1h])) * 3600 >= 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tỷ lệ chat thành công dưới 99% trong 1 giờ"
+          description: "availability_1h = {{ $value | printf \"%.4f\" }}; cần >= 10 chat/giờ để tính mới alert, tránh báo sai khi hệ thống nhàn rỗi."
+
+  - name: day28-latency
+    rules:
+      - record: day28:latency_p95_5m
+        expr: histogram_quantile(0.95, sum(rate(day28_agent_chat_seconds_bucket[5m])) by (le))
+
+      - alert: AgentLatencyP95High
+        expr: >
+          day28:latency_p95_5m > 20
+          and
+          sum(rate(day28_agent_chat_seconds_count[5m])) * 300 >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Độ trễ p95 agent-chat vượt 20s trong 5 phút"
+          description: "latency_p95_5m = {{ $value | printf \"%.2f\" }}s; cần >= 5 chat trong cửa sổ để tránh báo sai khi lưu lượng thấp."
+
+  - name: day28-pipeline
+    rules:
+      - alert: PipelineStalled
+        # "Nhịp tim" của Airflow: bước bronze phải có ít nhất 1 lần outcome="ok"
+        # trong 15 phút gần nhất, bất kể có dữ liệu mới hay không.
+        expr: >
+          sum(increase(day28_pipeline_steps_total{step="bronze", outcome="ok"}[15m])) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pipeline (Airflow) không chạy bước bronze trong 15 phút"
+          description: "Không có lần outcome=ok nào cho step=bronze trong 15 phút gần nhất — kiểm tra scheduler/DAG."
+
+      - alert: PipelineErrors
+        expr: >
+          sum(increase(day28_pipeline_steps_total{outcome=~"error|failed"}[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Có bước pipeline lỗi trong 10 phút gần nhất"
+          description: "Xem nhãn step để biết bước nào lỗi (bronze/silver/contract/gold/publish/...)."
+
+  - name: day28-scrape
+    rules:
+      - alert: ScrapeDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.job }} không scrape được"
+          description: "instance={{ $labels.instance }} đã down >= 1 phút."

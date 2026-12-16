@@ -3,6 +3,7 @@
 | Họ tên | MSSV | GitHub | Vai chính | Vai phụ |
 |---|---|---|---|---|
 | hoangnguyenai (cần bổ sung họ tên theo danh sách lớp) | Chưa cung cấp | hoangnguyenai | Phần 3 · Mô hình: API chat, LiteLLM aliases, embedding vLLM/MiniLM | Kiểm thử và tài liệu bàn giao mô hình |
+| Nguyễn Đức Minh | 2A202603563 | ducminhnwork | Phần 6 · Quan sát: Prometheus, SLO, Grafana, hạ tầng Langfuse | |
 
 Vai gợi ý (nhóm 3 người gộp bớt, nhóm 6 người tách riêng):
 - **Platform**: compose, mạng, volume, healthcheck, `make up`, secret/env.
