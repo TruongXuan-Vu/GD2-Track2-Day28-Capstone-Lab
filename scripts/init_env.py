@@ -4,7 +4,7 @@ Dùng: python scripts/init_env.py [--env .env]
 - Chỉ điền biến đang trống hoặc chưa có; giá trị đã có được giữ nguyên (chạy lại an toàn).
 - Không bao giờ in giá trị ra màn hình.
 - Không sinh: key nhà cung cấp LLM (.llm.env, nhóm tự điền) và virtual key LiteLLM
-  (AGENT_/RESEARCH_LITELLM_API_KEY, MCP_EMBED_API_KEY, PIPELINE_LLM_KEY: cấp bằng `scripts/models.py keys`).
+  (AGENT_/RESEARCH_LITELLM_API_KEY, PIPELINE_/KNOWLEDGE_EMBED_API_KEY: cấp bằng `scripts/bootstrap.py`).
 """
 import argparse
 import os
@@ -27,12 +27,16 @@ TEAM_SECRETS = [
     # Quan sát (vùng 6)
     "GRAFANA_ADMIN_PASSWORD", "REDIS_PASSWORD", "CLICKHOUSE_PASSWORD",
     "LANGFUSE_SALT", "LANGFUSE_ENCRYPTION_KEY", "LANGFUSE_NEXTAUTH_SECRET",
+    # Khóa dự án Langfuse sinh trước, langfuse-web tạo dự án bằng LANGFUSE_INIT_* -> không cần thao tác UI
+    "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_ADMIN_PASSWORD",
 ]
 SECRETS = DATA_SECRETS + TEAM_SECRETS
 FORMATS = {  # định dạng bắt buộc của từng phần mềm; còn lại 32 ký tự hex
     "LITELLM_MASTER_KEY": lambda: "sk-" + secrets.token_hex(24),
     "LITELLM_SALT_KEY": lambda: "sk-" + secrets.token_hex(24),
     "LANGFUSE_ENCRYPTION_KEY": lambda: secrets.token_hex(32),  # Langfuse đòi đúng 64 ký tự hex
+    "LANGFUSE_PUBLIC_KEY": lambda: "pk-lf-" + secrets.token_hex(16),
+    "LANGFUSE_SECRET_KEY": lambda: "sk-lf-" + secrets.token_hex(16),
 }
 LINE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 

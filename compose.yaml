@@ -211,7 +211,7 @@ services:
       QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${QDRANT_API_KEY:?}
       EMBED_BASE_URL: ${EMBED_BASE_URL:-http://litellm:4000/v1}
-      EMBED_API_KEY: ${PIPELINE_LLM_KEY:-}
+      EMBED_API_KEY: ${PIPELINE_EMBED_API_KEY:-}  # virtual key chỉ alias embed, do scripts/bootstrap.py cấp
       DOCS_PATH: /data/documents/documents.json
     volumes:
       - ./data/documents:/data/documents:ro

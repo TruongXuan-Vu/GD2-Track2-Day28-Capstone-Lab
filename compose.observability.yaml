@@ -1,61 +1,97 @@
-# CP6 · Quan sát — khối service để NỐI vào docker-compose.yml chung của cả nhóm
-# (profile "observability", theo guides/00-SETUP-LAPTOP.md: "Chia compose theo profile").
-# Copy các service bên dưới vào file docker-compose.yml gốc của repo (cùng network,
-# cùng cấu trúc với các profile core/data/agents mà các bạn khác đã viết), KHÔNG
-# dùng file này độc lập vì nó cần chung network/volume với các service khác.
-#
-# Đổi LANGFUSE_* / CLICKHOUSE_* / REDIS_* theo đúng tên biến nhóm đã thống nhất
-# trong .env — các tên dưới đây chỉ là gợi ý nhất quán với .env.example.
+# CP6 · Quan sát: Prometheus, Grafana, Langfuse (+ClickHouse, Redis). Gộp bằng scripts/stack.py (make up).
+# Secret Prometheus (bearer /metrics, api-key Qdrant) do scripts/bootstrap.py ghi vào .secrets/prometheus/ (gitignored).
+# Dự án Langfuse và cặp khóa pk-lf/sk-lf được tạo sẵn bằng LANGFUSE_INIT_* nên máy trống không cần thao tác UI.
+
+x-langfuse-env: &langfuse-env
+  DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:?}@postgres:5432/langfuse
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_USER: langfuse
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_CONNECTION_STRING: redis://:${REDIS_PASSWORD:?}@redis:6379
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: lakeadmin
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?}
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  SALT: ${LANGFUSE_SALT:?}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?}
+  TELEMETRY_ENABLED: "false"
+
+x-langfuse-deps: &langfuse-deps
+  postgres: {condition: service_healthy}
+  minio-init: {condition: service_completed_successfully}
+  clickhouse: {condition: service_healthy}
+  redis: {condition: service_healthy}
 
 services:
   prometheus:
     image: prom/prometheus:v3.5.0
     profiles: ["observability"]
-    networks: [obs-net]
+    # Cần tới mọi target: core-net (pipeline, qdrant, mcp), agents-net (mcp), default (agent-api, research-agent, litellm), sandbox (sandbox-runner)
+    networks: [obs-net, core-net, agents-net, default, sandbox]
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/prometheus/slo.yml:/etc/prometheus/slo.yml:ro
+      - ./.secrets/prometheus:/etc/prometheus/secrets:ro
       - prometheus-data:/prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
     ports:
       - "127.0.0.1:28106:9090"
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   grafana:
     image: grafana/grafana:12.1.1
     profiles: ["observability"]
     networks: [obs-net]
-    depends_on: [prometheus]
+    depends_on:
+      prometheus: {condition: service_healthy}
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./observability/grafana/dashboards:/etc/grafana/provisioning/dashboards/json:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "127.0.0.1:28105:3000"
+    mem_limit: 512m
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
       interval: 10s
       timeout: 5s
-      retries: 6
+      retries: 12
     restart: unless-stopped
 
   redis:
     image: redis:7.2.11-alpine
     profiles: ["observability"]
     networks: [obs-net]
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}  # redis-cli đọc mật khẩu từ biến này, không lộ trên dòng lệnh
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 192mb --maxmemory-policy noeviction"]
     volumes:
       - redis-data:/data
+    mem_limit: 256m
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
-      retries: 6
+      retries: 12
     restart: unless-stopped
 
   clickhouse:
@@ -65,57 +101,64 @@ services:
     environment:
       CLICKHOUSE_DB: langfuse
       CLICKHOUSE_USER: langfuse
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?}
     volumes:
       - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    mem_limit: 1536m  # đặc tả gợi ý 3 GiB "có thể giảm"; máy nhóm chỉ cấp ~7,4 GiB cho Docker
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
       interval: 10s
       timeout: 5s
-      retries: 6
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
 
   langfuse-worker:
     image: langfuse/langfuse-worker:3.227.1
     profiles: ["observability"]
     networks: [obs-net, core-net]
-    depends_on: [clickhouse, redis]
+    depends_on: *langfuse-deps
     environment:
-      DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
-      CLICKHOUSE_URL: http://clickhouse:8123
-      CLICKHOUSE_USER: langfuse
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-      REDIS_CONNECTION_STRING: redis://:${REDIS_PASSWORD}@redis:6379
-      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
-      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
-      SALT: ${LANGFUSE_SALT}
-      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
+      <<: *langfuse-env
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://$$(hostname -i):3030/api/health || wget -q --spider http://127.0.0.1:3030/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
     restart: unless-stopped
 
   langfuse-web:
     image: langfuse/langfuse:3.227.1
     profiles: ["observability"]
-    networks: [obs-net, core-net, agents-net]
-    depends_on: [clickhouse, redis, langfuse-worker]
+    networks: [obs-net, core-net, default]
+    depends_on: *langfuse-deps
     environment:
-      DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
-      CLICKHOUSE_URL: http://clickhouse:8123
-      CLICKHOUSE_USER: langfuse
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-      REDIS_CONNECTION_STRING: redis://:${REDIS_PASSWORD}@redis:6379
-      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
-      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
-      SALT: ${LANGFUSE_SALT}
-      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
-      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
+      <<: *langfuse-env
+      HOSTNAME: 0.0.0.0
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?}
       NEXTAUTH_URL: http://localhost:28109
+      LANGFUSE_INIT_ORG_ID: day28
+      LANGFUSE_INIT_ORG_NAME: Day28
+      LANGFUSE_INIT_PROJECT_ID: day28-assistant
+      LANGFUSE_INIT_PROJECT_NAME: day28-assistant
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:?}
+      LANGFUSE_INIT_USER_EMAIL: admin@day28.local
+      LANGFUSE_INIT_USER_NAME: admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD:?}
     ports:
       - "127.0.0.1:28109:3000"
+    mem_limit: 1536m
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/public/health"]
+      test: ["CMD-SHELL", "wget -q --spider http://$$(hostname -i):3000/api/public/health || wget -q --spider http://127.0.0.1:3000/api/public/health"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 30
+      start_period: 60s
     restart: unless-stopped
 
 volumes:
@@ -125,5 +168,9 @@ volumes:
   clickhouse-data:
 
 networks:
-  obs-net:
-    driver: bridge
+  obs-net: {}
+  core-net: {}
+  agents-net: {}
+  default: {}
+  sandbox:
+    internal: true

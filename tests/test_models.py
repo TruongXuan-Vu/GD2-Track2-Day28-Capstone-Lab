@@ -118,7 +118,7 @@ class ModelsTests(unittest.TestCase):
                 docker.assert_not_called()
 
     def test_yaml_routes_and_embedding_cost(self):
-        config = yaml.safe_load((ROOT / "config/litellm/models.yaml").read_text())
+        config = yaml.safe_load((ROOT / "config/litellm/config.yaml").read_text(encoding="utf-8"))
         routes = {row["model_name"]: row for row in config["model_list"]}
         self.assertEqual(set(routes), {"llm", "embed"})
         self.assertEqual(routes["llm"]["litellm_params"]["api_key"], "os.environ/LLM_API_KEY")
@@ -139,11 +139,12 @@ class ModelsTests(unittest.TestCase):
         self.assertEqual(config["services"]["litellm"]["env_file"], [".llm.env"])
         self.assertTrue(config["services"]["litellm"]["ports"][0].startswith("127.0.0.1:"))
 
-    def test_observability_override_routes_match(self):
-        base = yaml.safe_load((ROOT / "config/litellm/models.yaml").read_text())
-        tracing = yaml.safe_load((ROOT / "config/litellm/models.observability.yaml").read_text())
-        self.assertEqual(base["model_list"], tracing["model_list"])
-        self.assertIn("langfuse_otel", tracing["litellm_settings"]["success_callback"])
+    def test_single_config_has_tracing_and_mcp(self):
+        # Một config duy nhất: bật Langfuse không được làm mất /mcp
+        config = yaml.safe_load((ROOT / "config/litellm/config.yaml").read_text(encoding="utf-8"))
+        self.assertIn("langfuse_otel", config["litellm_settings"]["callbacks"])
+        self.assertEqual(set(config["mcp_servers"]), {"mcp_data", "mcp_knowledge", "mcp_actions"})
+        self.assertTrue(config["general_settings"]["require_key_mcp_access_defined"])
 
     def test_light_override_preserves_embedding_contract(self):
         config = yaml.safe_load((ROOT / "compose.models.light.yaml").read_text())

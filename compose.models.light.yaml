@@ -25,6 +25,3 @@ services:
       context: ./services/gateway
     pull_policy: build
     mem_limit: 1g
-  postgres:
-    image: pgvector/pgvector:0.8.7-pg16
-    mem_limit: 512m

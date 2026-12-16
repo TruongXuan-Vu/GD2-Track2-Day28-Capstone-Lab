@@ -40,14 +40,20 @@ services:
     command: [--config, /app/config.yaml, --port, "4000", --host, "0.0.0.0"]
     env_file: [.llm.env]
     environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Run python scripts/models.py init}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Run python scripts/init_env.py}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?Run python scripts/init_env.py}
       DATABASE_URL: ${LITELLM_DATABASE_URL:-postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/litellm}
       STORE_MODEL_IN_DB: "False"
       LITELLM_LOG: ERROR
+      # Langfuse: khóa dự án do scripts/init_env.py sinh trước, langfuse-web khởi tạo dự án bằng chính khóa này
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LANGFUSE_OTEL_HOST: http://langfuse-web:3000
     volumes:
-      - ./config/litellm/models.yaml:/app/config.yaml:ro
+      - ./config/litellm/config.yaml:/app/config.yaml:ro
     ports: ["127.0.0.1:28108:4000"]
-    networks: [models, core-net, agents-net, obs-net]
+    networks: [models, core-net, agents-net, obs-net, default]
     mem_limit: 2g
     restart: unless-stopped
     depends_on:
@@ -66,3 +72,4 @@ networks:
   core-net: {}
   agents-net: {}
   obs-net: {}
+  default: {}

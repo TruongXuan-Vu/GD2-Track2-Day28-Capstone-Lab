@@ -1,4 +1,5 @@
 x-agent-stack-service: &agent-stack-service
+  restart: unless-stopped
   image: vin-day28-agent-services:dev
   mem_limit: 512m
   healthcheck:
@@ -9,12 +10,14 @@ x-agent-stack-service: &agent-stack-service
     start_period: 5s
 
 services:
-  init-agent-db:
-    image: pgvector/pgvector:pg16
-    entrypoint: ["psql", "-h", "postgres", "-U", "litellm", "-d", "litellm", "-f", "/init-agent-db.sql"]
+  init-agent-db:  # chạy một lần, idempotent; superuser vì role litellm không được ALTER ROLE agent_state
+    image: pgvector/pgvector:0.8.7-pg16
+    entrypoint: ["psql", "-h", "postgres", "-U", "postgres", "-d", "postgres", "-f", "/init-agent-db.sql"]
     environment:
-      PGPASSWORD: ${LITELLM_DB_PASSWORD:?set in .env}
+      PGPASSWORD: ${PG_ADMIN_PASSWORD:?set in .env}
       AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:?set in .env}
+    networks: [core-net]
+    restart: "no"
     volumes:
       - ./agent_stack/init-agent-db.sql:/init-agent-db.sql:ro
     depends_on:
@@ -36,15 +39,17 @@ services:
       A2A_TOKEN: ${A2A_TOKEN:?set in .env}
       SANDBOX_TOKEN: ${SANDBOX_TOKEN:?set in .env}
       METRICS_TOKEN: ${METRICS_TOKEN:?set in .env}
-      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_ENABLED: "true"
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
-      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
     ports:
       - "127.0.0.1:28101:8000"
     networks:
       - default
       - sandbox
+      - core-net
     depends_on:
       init-agent-db:
         condition: service_completed_successfully
@@ -59,7 +64,7 @@ services:
       RESEARCH_LITELLM_API_KEY: ${RESEARCH_LITELLM_API_KEY:?set in .env}
       A2A_TOKEN: ${A2A_TOKEN:?set in .env}
       METRICS_TOKEN: ${METRICS_TOKEN:?set in .env}
-      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_ENABLED: "true"
     ports:
       - "127.0.0.1:28111:8000"
     depends_on:
@@ -81,5 +86,7 @@ services:
     mem_limit: 384m
 
 networks:
+  default: {}
+  core-net: {}
   sandbox:
     internal: true
