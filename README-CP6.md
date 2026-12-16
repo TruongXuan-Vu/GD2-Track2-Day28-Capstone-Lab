@@ -9,17 +9,18 @@ observability/prometheus/slo.yml
 observability/grafana/provisioning/datasources/datasource.yml
 observability/grafana/provisioning/dashboards/dashboard.yml
 observability/grafana/dashboards/capstone-overview.json
-docker-compose.observability.yml   <- copy nội dung "services:" vào docker-compose.yml gốc
+compose.observability.yaml   <- copy nội dung "services:" vào compose.yaml gốc (cùng quy ước đặt tên compose.*.yaml của nhóm)
 ```
 
 ## Cách ghép vào repo của nhóm
 
 1. Copy thư mục `observability/` vào thư mục gốc repo.
-2. Mở `docker-compose.observability.yml`, copy từng service (`prometheus`,
+2. Mở `compose.observability.yaml`, copy từng service (`prometheus`,
    `grafana`, `redis`, `clickhouse`, `langfuse-worker`, `langfuse-web`) dán vào
-   mục `services:` của `docker-compose.yml` chung — **giữ nguyên tên service**
-   vì `prometheus.yml` đang trỏ tới các target bằng tên service (DNS nội bộ
-   Docker Compose).
+   mục `services:` của `compose.yaml` chung (hoặc dùng `-f compose.yaml -f
+   compose.observability.yaml` như `compose.models.observability.yaml` nhóm
+   đã làm) — **giữ nguyên tên service** vì `prometheus.yml` đang trỏ tới các
+   target bằng tên service (DNS nội bộ Docker Compose).
 3. Thêm 2 network `obs-net` và các network đã có (`core-net`, `agents-net`)
    vào mục `networks:` gốc nếu chưa có.
 4. Thêm các biến môi trường còn thiếu vào `.env` (không có sẵn trong
@@ -34,7 +35,17 @@ docker-compose.observability.yml   <- copy nội dung "services:" vào docker-co
    ```
    Sinh ngẫu nhiên bằng `openssl rand -hex 16` như các secret khác, **không
    commit `.env`**.
-5. **Sửa `prometheus.yml`** cho đúng port container thật mà các bạn làm
+5. **Nối với phần Phần 3 · Mô hình đã có sẵn**: file `compose.models.observability.yaml`
+   (do bạn phụ trách Mô hình làm) đã chờ sẵn 3 biến `LANGFUSE_HOST`,
+   `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` để gắn LiteLLM vào Langfuse.
+   Thứ tự đúng: bật stack `observability` của CP6 trước (`langfuse-web` lên
+   healthy) → vào `http://localhost:28109` tạo project → copy public/secret
+   key của project đó → dán vào `.env` làm `LANGFUSE_PUBLIC_KEY`/
+   `LANGFUSE_SECRET_KEY` → báo bạn Mô hình bật thêm override
+   `compose.models.observability.yaml`. Không có xung đột tên biến giữa 2
+   file (CP6 chỉ cấu hình hạ tầng Langfuse — DB/salt/encryption; override
+   của Phần 3 là phía client — LiteLLM dùng key đó để gửi trace).
+6. **Sửa `prometheus.yml`** cho đúng port container thật mà các bạn làm
    agent-api/mcp-*/pipeline/research-agent/sandbox-runner đã `EXPOSE` trong
    Dockerfile của họ — file mình gửi đang để cổng giả định (8000 cho các
    service Python, 4000 cho LiteLLM, 6333 cho Qdrant) vì mình không có
