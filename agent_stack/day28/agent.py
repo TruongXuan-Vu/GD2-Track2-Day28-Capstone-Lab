@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 
 from .approval import CreditRequest, approved_arguments, explicitly_requested
 from .auth import User, issue_user_token, require_metrics, require_user, required_env
-from .clients import TOOL_SERVERS, ServiceError, chat_model, mcp_call, research_call, sandbox_call
+from .clients import (TOOL_SERVERS, ServiceError, ToolDenied, ToolFailed, ToolNotFound, chat_model, mcp_call,
+                      research_call, sandbox_call)
 from .telemetry import metrics_response, observation
 
 CHATS = Counter("day28_agent_chats_total", "Agent chats by outcome", ["outcome"])
@@ -58,18 +59,27 @@ def denial(name: str, user: User) -> str:
     return f"TỪ CHỐI: Vai trò {user.role} không có quyền gọi {name}."
 
 
+async def invoke_tool(name: str, args: dict, user: User, approval: str | None = None):
+    """Gọi tool thật; ném ServiceError (hoặc lớp con) để /tools/call ánh xạ mã HTTP."""
+    with observation(name, kind="tool"):
+        if name == "run_python":
+            return await sandbox_call("/run", str(args.get("code", "")))
+        if name == "ask_research_agent":
+            return await research_call(str(args.get("question", "")))
+        return await mcp_call(name, args, user.token, "AGENT_LITELLM_API_KEY", approval)
+
+
 async def call_tool(name: str, args: dict, user: User, approval: str | None = None):
+    """Đường gọi trong /chat: lỗi trả về dạng chuỗi cho mô hình đọc."""
     if not allowed(name, user):
         return denial(name, user)
-    with observation(name, kind="tool"):
-        try:
-            if name == "run_python":
-                return await sandbox_call("/run", str(args.get("code", "")))
-            if name == "ask_research_agent":
-                return await research_call(str(args.get("question", "")))
-            return await mcp_call(name, args, user.token, "AGENT_LITELLM_API_KEY", approval)
-        except ServiceError as error:
-            return f"LỖI: {error}"
+    try:
+        return await invoke_tool(name, args, user, approval)
+    except ToolDenied as error:
+        DENIED.labels(tool=name, role=user.role).inc()
+        return f"TỪ CHỐI: {error}"
+    except ServiceError as error:
+        return f"LỖI: {error}"
 
 
 def agent_tools(user: User, thread_key: str):
@@ -331,7 +341,18 @@ async def direct_tool(body: ToolCall, user: CurrentUser):
         raise HTTPException(403, denial(body.tool, user))
     if body.tool == "create_credit_request":
         raise HTTPException(409, "Create this request through chat and approve via chat/resume")
-    return {"tool": body.tool, "result": await call_tool(body.tool, body.args, user)}
+    try:
+        result = await invoke_tool(body.tool, body.args, user)
+    except ToolDenied as error:
+        DENIED.labels(tool=body.tool, role=user.role).inc()
+        raise HTTPException(403, str(error)) from None
+    except ToolNotFound as error:
+        raise HTTPException(404, str(error)) from None
+    except ToolFailed as error:
+        raise HTTPException(422, str(error)) from None
+    except ServiceError as error:
+        raise HTTPException(502, str(error)) from None
+    return {"tool": body.tool, "result": result}
 
 
 @app.get("/sandbox/probe")
