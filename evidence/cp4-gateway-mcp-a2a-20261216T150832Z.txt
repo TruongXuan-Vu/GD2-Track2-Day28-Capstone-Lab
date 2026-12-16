@@ -1,0 +1,15 @@
+# cp4 · gateway-mcp-a2a — 2026-12-16T15:08:32+00:00 (key LLM: không)
+[PASS] mcp-data: không JWT -> 401 | HTTP 401
+[FAIL] mcp-data: tools/list đủ công cụ | []
+[PASS] mcp-knowledge: không JWT -> 401 | HTTP 401
+[FAIL] mcp-knowledge: tools/list đủ công cụ | []
+[PASS] mcp-actions: không JWT -> 401 | HTTP 401
+[PASS] mcp-actions: tools/list đủ công cụ | ['create_credit_request']
+[PASS] viewer gọi read_erp thẳng MCP -> 403 | HTTP 403
+[PASS] viewer gọi read_erp qua backend /tools/call -> 403 | HTTP 403
+[PASS] tool lạ qua /tools/call -> 404 | HTTP 404
+[PASS] create_credit_request 2 lần cùng key -> 1 dòng | 1 dòng, HTTP [200, 200]
+[PASS] agent card đọc được không cần token | HTTP 200
+[PASS] gửi tác vụ A2A không token -> bị chặn | HTTP 401
+[SKIPPED] tác vụ A2A có token | thiếu key LLM trong .llm.env
+KẾT QUẢ cp4: RỚT: mcp-data: tools/list đủ công cụ; mcp-knowledge: tools/list đủ công cụ

@@ -1,0 +1,17 @@
+# cp3 · lakehouse — 2026-12-16T15:03:41+00:00 (key LLM: không)
+## CP3 · Lakehouse + Airflow (5 bài tự kiểm)
+[PASS] Gold đã được công bố | gold_version=10, chờ 0.0 s
+[PASS] 1. sửa nguồn -> gold_version tăng, /facts đổi | C-1001: credit 60000000 -> 50000000, gold_version 10 -> 11, sau 35.4 s
+[PASS] 2a. vượt trần -> contract_check failed (422 không retry: try_number=1), silver_to_gold upstream_failed | C-1001 credit=500000000: {'cdc_to_bronze': 'success', 'bronze_to_silver': 'success', 'contract_check': 'failed', 'silver_to_gold': 'upstream_failed', 'publish': 'upstream_failed', 'cdc_to_bronze#try': 1, 'bronze_to_silver#try': 1, 'contract_check#try': 1, 'silver_to_gold#try': 0, 'publish#try': 0}, sau 56.3 s
+[PASS] 2b. Gold giữ nguyên phiên bản đã công bố | gold_version=11
+[PASS] 2c. có bản ghi quarantine | 3 file
+[PASS] 2d. sửa lại (= trần 400 triệu) -> DAG xanh, Gold công bố lại | gold_version 11 -> 12, sau 60.2 s
+[PASS] 4. thêm khách mới -> có trong Gold | C-901200: {'credit_vnd': 120000000, 'confirmed_orders': 1, 'confirmed_total_vnd': 7000000}, sau 55.3 s
+[PASS] 3. xóa khách có đơn -> mất khỏi Gold và serving, contract không fail oan | C-901200: sau 60.7 s, số lượt contract fail: 0
+[PASS] 5. chạy bronze 2 lần -> số dòng không đổi | bronze/cdc 2560 -> 2560 dòng
+[PASS] 5b. chạy gold lại -> không tạo version mới | gold/account_facts version 14
+## CP3 · Tài liệu -> Qdrant
+[PASS] collection docs 384 chiều, đủ tài liệu | size=384, points=44, nguồn=44
+[PASS] tìm 'Ai được phê duyệt hạn mức tín dụng?' -> tài liệu tín dụng đứng đầu | [{"doc_id": "DOC-CREDIT-03", "title": "Thẩm quyền phê duyệt hạn mức tín dụng", "min_role": "viewer", "score": 0.5388}, {"doc_id": "DOC-CREDIT-01", "title": "Điều kiện nâng hạn mức tín dụng", "min_role": "viewer", "score": 0.5289}, {"doc_id": "DOC-CREDIT-07", "title": "Tạm dừng hạn mức khi quá hạn thanh toán", "min_role": "viewer", "score": 0.4594}]
+[PASS] viewer không thấy tài liệu min_role cao hơn; analyst thấy | viewer lộ: [], analyst thấy: ['DOC-CREDIT-08', 'DOC-DATA-04']
+KẾT QUẢ cp3: ĐẠT

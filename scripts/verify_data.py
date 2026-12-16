@@ -40,7 +40,8 @@ def check(name, ok, detail=""):
 
 
 def sh(*args, stdin=None):
-    r = subprocess.run(["docker", "compose", *args], cwd=ROOT, capture_output=True, text=True,
+    from stack import compose_cmd  # cùng danh sách file compose + profile với make up
+    r = subprocess.run(compose_cmd(*args), cwd=ROOT, capture_output=True, text=True,
                        encoding="utf-8", input=stdin)
     return r.returncode, (r.stdout + r.stderr).strip()
 

@@ -3,10 +3,7 @@
 #   agent-api, litellm, mcp-data, mcp-knowledge, mcp-actions, pipeline,
 #   research-agent, sandbox-runner, qdrant, prometheus (tự quan sát)
 #
-# LƯU Ý: port container dưới đây là GIẢ ĐỊNH theo khung thông thường
-# (FastAPI mặc định 8000, LiteLLM container port 4000, Qdrant 6333).
-# Sửa lại đúng theo EXPOSE thật trong Dockerfile/docker-compose.yml của nhóm
-# trước khi chạy — tên service phải khớp tên service trong docker-compose.yml.
+# Cổng container khớp compose thật. Bearer đọc từ file do scripts/bootstrap.py ghi (.secrets/prometheus, mount ro).
 
 global:
   scrape_interval: 10s
@@ -22,6 +19,9 @@ scrape_configs:
 
   - job_name: agent-api
     metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/metrics_token
     static_configs:
       - targets: ["agent-api:8000"]
 
@@ -52,15 +52,24 @@ scrape_configs:
 
   - job_name: research-agent
     metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/metrics_token
     static_configs:
       - targets: ["research-agent:8000"]
 
   - job_name: sandbox-runner
     metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/metrics_token
     static_configs:
       - targets: ["sandbox-runner:8000"]
 
   - job_name: qdrant
     metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/qdrant_api_key
     static_configs:
       - targets: ["qdrant:6333"]

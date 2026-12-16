@@ -1,0 +1,7 @@
+# cp7 · integration — 2026-12-16T15:08:45+00:00 (key LLM: không)
+[PASS] không có .env/.llm.env trong git
+[PASS] không file nào trong git chứa giá trị bí mật của .env | []
+[PASS] log mọi container không chứa giá trị bí mật | tên biến lộ: []
+[INFO] lần make test gần nhất: chưa có
+[SKIPPED] make test 3 lần liên tiếp | thiếu key LLM trong .llm.env
+KẾT QUẢ cp7: ĐẠT

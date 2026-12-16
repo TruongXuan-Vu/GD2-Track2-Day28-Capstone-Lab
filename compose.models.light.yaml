@@ -24,7 +24,4 @@ services:
     build:
       context: ./services/gateway
     pull_policy: build
-    mem_limit: 1g
-  postgres:
-    image: pgvector/pgvector:0.8.7-pg16
-    mem_limit: 512m
+    # Giữ mem_limit 2g của compose.models.yaml: lúc khởi động LiteLLM lên ~940 MiB, 1g bị OOM kill liên tục

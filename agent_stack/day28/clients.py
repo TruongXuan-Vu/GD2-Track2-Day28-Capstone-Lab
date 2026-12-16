@@ -23,7 +23,45 @@ TOOL_SERVERS = {
 
 
 class ServiceError(Exception):
-    pass
+    """Lỗi chung khi gọi dịch vụ (kết nối, tool xử lý lỗi). /tools/call -> 502."""
+
+
+class ToolDenied(ServiceError):
+    """MCP server từ chối theo vai trò trong JWT. /tools/call -> 403."""
+
+
+class ToolNotFound(ServiceError):
+    """MCP server không có tool này. /tools/call -> 404."""
+
+
+class ToolFailed(ServiceError):
+    """Tool chạy nhưng trả lỗi nghiệp vụ (tham số sai, khách không tồn tại). /tools/call -> 422."""
+
+
+DENIED_MARKERS = ("forbidden", "403", "không có quyền", "từ chối")
+NOT_FOUND_MARKERS = ("unknown tool", "tool not found", "not found")
+
+
+def classify(text: str, name: str) -> ServiceError:
+    """Phân loại lỗi MCP theo thông điệp (MCP SDK không mang mã HTTP qua LiteLLM)."""
+    lowered = text.lower()
+    if any(marker in lowered for marker in DENIED_MARKERS):
+        return ToolDenied(f"Công cụ {name} từ chối: vai trò không có quyền.")
+    if any(marker in lowered for marker in NOT_FOUND_MARKERS) and name.lower() in lowered:
+        return ToolNotFound(f"Không có công cụ {name}.")
+    return ToolFailed(f"Công cụ {name} không xử lý được yêu cầu.")
+
+
+def error_text(error: BaseException) -> str:
+    """Gom thông điệp của cả chuỗi ngoại lệ và ExceptionGroup (anyio bọc lỗi HTTP 403)."""
+    parts, stack = [], [error]
+    while stack:
+        current = stack.pop()
+        parts.append(f"{type(current).__name__}: {current}")
+        stack.extend(getattr(current, "exceptions", ()))
+        if current.__cause__ is not None:
+            stack.append(current.__cause__)
+    return " | ".join(parts)
 
 
 def chat_model(key_name: str) -> ChatOpenAI:
@@ -57,10 +95,13 @@ async def mcp_call(
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     result = await session.call_tool(f"{server}-{name}", args)
-    except Exception:
+    except Exception as error:
+        text = error_text(error)
+        if any(marker in text.lower() for marker in DENIED_MARKERS):
+            raise ToolDenied(f"Công cụ {name} từ chối: vai trò không có quyền.") from None
         raise ServiceError(f"Không kết nối được công cụ {name}.") from None
     if result.isError:
-        raise ServiceError(f"Công cụ {name} từ chối hoặc không xử lý được yêu cầu.")
+        raise classify(" ".join(getattr(item, "text", "") for item in result.content), name)
     if result.structuredContent is not None:
         return result.structuredContent
     values = []

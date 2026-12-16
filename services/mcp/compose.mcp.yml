@@ -5,7 +5,7 @@
 # pipeline, litellm, qdrant. Chỉnh hostname/cổng nội bộ cho khớp compose nền nếu khác.
 #
 # Biến cần có trong .env: JWT_SECRET, APP_DB_PASSWORD, PIPELINE_TOKEN,
-# QDRANT_API_KEY, LITELLM_MASTER_KEY (hoặc MCP_EMBED_API_KEY).
+# QDRANT_API_KEY, KNOWLEDGE_EMBED_API_KEY (scripts/bootstrap.py cấp).
 
 x-mcp-common: &mcp-common
   restart: unless-stopped
@@ -52,8 +52,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_ISSUER: vin-day28
       LITELLM_URL: ${LITELLM_URL:-http://litellm:4000}
-      LITELLM_API_KEY: ${MCP_EMBED_API_KEY:-}
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      LITELLM_API_KEY: ${KNOWLEDGE_EMBED_API_KEY:-}  # virtual key chỉ alias embed; không truyền master key
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       QDRANT_API_KEY: ${QDRANT_API_KEY}
       QDRANT_COLLECTION: docs

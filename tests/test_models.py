@@ -78,22 +78,30 @@ class ModelsTests(unittest.TestCase):
 
     def test_service_keys_budget_and_idempotency(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ops, "ROOT", Path(directory)):
+            (Path(directory) / ".env").write_text("".join(
+                f"{name}=sk-test-only-{service}\n" for service, name in ops.KEY_ENV.items()))
             master = MagicMock()
             master.base = "http://gateway"
-            master.request.return_value = {"key": "sk-test-only-not-a-credential"}
+            servers = [{"server_name": n, "server_id": "id-" + n} for n in ("mcp_data", "mcp_knowledge", "mcp_actions")]
+            master.request.side_effect = lambda path, body=None: servers if path == "/v1/mcp/server" else {}
             with patch.object(ops, "master_gateway", return_value=master), patch.object(ops, "Gateway") as client:
+                client.return_value.request.side_effect = ops.ApiError(401)  # lần 1: key chưa có trong LiteLLM
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     ops.provision_keys()
+                    client.return_value.request.side_effect = None  # lần 2: key đã có
                     ops.provision_keys()
                 self.assertNotIn("sk-test", output.getvalue())
-                self.assertEqual(master.request.call_count, 4)
-                self.assertEqual(client.return_value.request.call_count, 4)
-                for call, (service, (models, budget)) in zip(master.request.call_args_list, ops.SERVICES.items()):
-                    body = call.args[1]
+                paths = [c.args[0] for c in master.request.call_args_list]
+                self.assertEqual(paths.count("/key/generate"), 4)
+                self.assertEqual(paths.count("/key/update"), 4)
+                generated = [c.args[1] for c in master.request.call_args_list if c.args[0] == "/key/generate"]
+                for body, (service, (models, budget)) in zip(generated, ops.SERVICES.items()):
+                    self.assertEqual(body["key"], f"sk-test-only-{service}")
                     self.assertEqual(body["models"], models)
                     self.assertEqual(body["max_budget"], budget)
                     self.assertNotIn("budget_duration", body)
-                    self.assertTrue((Path(directory) / ".secrets" / (service + ".env")).exists())
+                    grants = body.get("object_permission", {}).get("mcp_servers")
+                    self.assertEqual(grants, ["id-" + n for n in ops.MCP_GRANTS[service]] if service in ops.MCP_GRANTS else None)
 
     def test_http_error_does_not_leak_body_or_key(self):
         error = urllib.error.HTTPError("http://gateway", 401, "sensitive", {}, io.BytesIO(b"secret-body"))
@@ -118,7 +126,7 @@ class ModelsTests(unittest.TestCase):
                 docker.assert_not_called()
 
     def test_yaml_routes_and_embedding_cost(self):
-        config = yaml.safe_load((ROOT / "config/litellm/models.yaml").read_text())
+        config = yaml.safe_load((ROOT / "config/litellm/config.yaml").read_text(encoding="utf-8"))
         routes = {row["model_name"]: row for row in config["model_list"]}
         self.assertEqual(set(routes), {"llm", "embed"})
         self.assertEqual(routes["llm"]["litellm_params"]["api_key"], "os.environ/LLM_API_KEY")
@@ -139,11 +147,12 @@ class ModelsTests(unittest.TestCase):
         self.assertEqual(config["services"]["litellm"]["env_file"], [".llm.env"])
         self.assertTrue(config["services"]["litellm"]["ports"][0].startswith("127.0.0.1:"))
 
-    def test_observability_override_routes_match(self):
-        base = yaml.safe_load((ROOT / "config/litellm/models.yaml").read_text())
-        tracing = yaml.safe_load((ROOT / "config/litellm/models.observability.yaml").read_text())
-        self.assertEqual(base["model_list"], tracing["model_list"])
-        self.assertIn("langfuse_otel", tracing["litellm_settings"]["success_callback"])
+    def test_single_config_has_tracing_and_mcp(self):
+        # Một config duy nhất: bật Langfuse không được làm mất /mcp
+        config = yaml.safe_load((ROOT / "config/litellm/config.yaml").read_text(encoding="utf-8"))
+        self.assertIn("langfuse_otel", config["litellm_settings"]["callbacks"])
+        self.assertEqual(set(config["mcp_servers"]), {"mcp_data", "mcp_knowledge", "mcp_actions"})
+        self.assertTrue(config["general_settings"]["require_key_mcp_access_defined"])
 
     def test_light_override_preserves_embedding_contract(self):
         config = yaml.safe_load((ROOT / "compose.models.light.yaml").read_text())

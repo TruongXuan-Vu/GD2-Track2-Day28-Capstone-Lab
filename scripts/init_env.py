@@ -3,8 +3,9 @@
 Dùng: python scripts/init_env.py [--env .env]
 - Chỉ điền biến đang trống hoặc chưa có; giá trị đã có được giữ nguyên (chạy lại an toàn).
 - Không bao giờ in giá trị ra màn hình.
-- Không sinh: key nhà cung cấp LLM (.llm.env, nhóm tự điền) và virtual key LiteLLM
-  (AGENT_/RESEARCH_LITELLM_API_KEY, MCP_EMBED_API_KEY, PIPELINE_LLM_KEY: cấp bằng `scripts/models.py keys`).
+- Không sinh key nhà cung cấp LLM (.llm.env, nhóm tự điền).
+- Virtual key LiteLLM được sinh giá trị ở đây; `scripts/models.py keys` (gọi trong make up) đăng ký
+  đúng giá trị đó vào LiteLLM kèm model, ngân sách, quyền MCP.
 """
 import argparse
 import os
@@ -24,15 +25,22 @@ TEAM_SECRETS = [
     # Gateway, agent, MCP (vùng 1-4)
     "LITELLM_MASTER_KEY", "LITELLM_SALT_KEY", "JWT_SECRET", "APPROVAL_SECRET", "METRICS_TOKEN",
     "SANDBOX_TOKEN", "A2A_TOKEN", "ANALYST_PASSWORD", "VIEWER_PASSWORD",
+    "AGENT_LITELLM_API_KEY", "RESEARCH_LITELLM_API_KEY", "PIPELINE_EMBED_API_KEY", "KNOWLEDGE_EMBED_API_KEY",
     # Quan sát (vùng 6)
     "GRAFANA_ADMIN_PASSWORD", "REDIS_PASSWORD", "CLICKHOUSE_PASSWORD",
     "LANGFUSE_SALT", "LANGFUSE_ENCRYPTION_KEY", "LANGFUSE_NEXTAUTH_SECRET",
+    # Khóa dự án Langfuse sinh trước, langfuse-web tạo dự án bằng LANGFUSE_INIT_* -> không cần thao tác UI
+    "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_ADMIN_PASSWORD",
 ]
 SECRETS = DATA_SECRETS + TEAM_SECRETS
+VIRTUAL_KEYS = ("AGENT_LITELLM_API_KEY", "RESEARCH_LITELLM_API_KEY", "PIPELINE_EMBED_API_KEY", "KNOWLEDGE_EMBED_API_KEY")
 FORMATS = {  # định dạng bắt buộc của từng phần mềm; còn lại 32 ký tự hex
+    **{name: (lambda: "sk-" + secrets.token_hex(24)) for name in VIRTUAL_KEYS},  # LiteLLM đòi tiền tố sk-
     "LITELLM_MASTER_KEY": lambda: "sk-" + secrets.token_hex(24),
     "LITELLM_SALT_KEY": lambda: "sk-" + secrets.token_hex(24),
     "LANGFUSE_ENCRYPTION_KEY": lambda: secrets.token_hex(32),  # Langfuse đòi đúng 64 ký tự hex
+    "LANGFUSE_PUBLIC_KEY": lambda: "pk-lf-" + secrets.token_hex(16),
+    "LANGFUSE_SECRET_KEY": lambda: "sk-lf-" + secrets.token_hex(16),
 }
 LINE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 
