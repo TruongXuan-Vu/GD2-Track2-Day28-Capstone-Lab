@@ -19,6 +19,7 @@ x-langfuse-env: &langfuse-env
   SALT: ${LANGFUSE_SALT:?}
   ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?}
   TELEMETRY_ENABLED: "false"
+  HOSTNAME: 0.0.0.0  # mặc định Next.js/worker chỉ bind IP container; healthcheck gọi 127.0.0.1
 
 x-langfuse-deps: &langfuse-deps
   postgres: {condition: service_healthy}
@@ -45,7 +46,7 @@ services:
       - "127.0.0.1:28106:9090"
     mem_limit: 512m
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -70,7 +71,7 @@ services:
       - "127.0.0.1:28105:3000"
     mem_limit: 512m
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -108,7 +109,7 @@ services:
       nofile: {soft: 262144, hard: 262144}
     mem_limit: 1536m  # đặc tả gợi ý 3 GiB "có thể giảm"; máy nhóm chỉ cấp ~7,4 GiB cho Docker
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -124,7 +125,7 @@ services:
       <<: *langfuse-env
     mem_limit: 1g
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://$$(hostname -i):3030/api/health || wget -q --spider http://127.0.0.1:3030/api/health"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3030/api/health"]
       interval: 15s
       timeout: 5s
       retries: 20
@@ -138,7 +139,6 @@ services:
     depends_on: *langfuse-deps
     environment:
       <<: *langfuse-env
-      HOSTNAME: 0.0.0.0
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?}
       NEXTAUTH_URL: http://localhost:28109
       LANGFUSE_INIT_ORG_ID: day28
@@ -154,7 +154,7 @@ services:
       - "127.0.0.1:28109:3000"
     mem_limit: 1536m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://$$(hostname -i):3000/api/public/health || wget -q --spider http://127.0.0.1:3000/api/public/health"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/public/health"]
       interval: 10s
       timeout: 5s
       retries: 30
