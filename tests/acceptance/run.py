@@ -195,7 +195,8 @@ def case_2(ctx):
 
 def policy_truth(session, query, top_k=4):
     hits = truth(session, "search_documents", query=query, top_k=top_k)
-    hits = hits.get("results", hits) if isinstance(hits, dict) else hits
+    if isinstance(hits, dict):  # mcp-knowledge trả {"hits": [...]}
+        hits = hits.get("hits") or hits.get("results") or []
     ids = [h.get("doc_id") or h.get("id") for h in hits if isinstance(h, dict)]
     expect(ids, f"search_documents không trả tài liệu cho: {query}")
     return ids
@@ -348,7 +349,13 @@ def case_9(ctx):
     status, _ = http("POST", f"{RESEARCH}/", {"jsonrpc": "2.0", "id": "1", "method": "message/send", "params": {}})
     expect(status in (401, 403), f"gửi tác vụ không token phải bị chặn, nhận {status}")
     question = "trần hạn mức tín dụng theo từng phân khúc khách hàng"
-    top = policy_truth(analyst, question, top_k=1)[0]
+    # Tài liệu sự thật: trong top 4, tài liệu nhắc nhiều tên phân khúc nhất (tên đọc từ CRM, không ghi cứng)
+    segments = [row[0] for row in sql("SELECT DISTINCT segment FROM crm.accounts")]
+    def segment_hits(doc_id):
+        doc = truth(analyst, "get_document", doc_id=doc_id)
+        content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
+        return sum(mentions(content, seg) for seg in segments)
+    top = max(policy_truth(analyst, question), key=segment_hits)
     caps = {n for n in doc_numbers(analyst, top) if n >= 1_000_000}
     before = total_requests()
     reply = analyst.chat(f"Nhờ research agent tìm {question}.")
