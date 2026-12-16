@@ -69,8 +69,9 @@ def jwt_token(role, sub=None, ttl=600):
     def b64(data):
         return base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode()).rstrip(b"=")
     now = int(time.time())
+    # iat lùi 60 s: đồng hồ host (Windows/macOS) có thể nhanh hơn VM Docker; PyJWT từ chối iat ở tương lai
     head = b64({"alg": "HS256", "typ": "JWT"}) + b"." + b64(
-        {"iss": "vin-day28", "sub": sub or role, "role": role, "iat": now, "exp": now + ttl})
+        {"iss": "vin-day28", "sub": sub or role, "role": role, "iat": now - 60, "exp": now + ttl})
     sig = base64.urlsafe_b64encode(hmac.new(ENV["JWT_SECRET"].encode(), head, hashlib.sha256).digest()).rstrip(b"=")
     return (head + b"." + sig).decode()
 
@@ -140,7 +141,7 @@ def cp1():
     status, _, _ = http("GET", f"{LITELLM}/v1/models", headers=bearer("sk-khong-hop-le-" + uuid.uuid4().hex))
     check("LiteLLM key sai -> 401", status == 401, f"HTTP {status}")
     status, models, _ = http("GET", f"{LITELLM}/v1/models", headers=bearer(ENV["LITELLM_MASTER_KEY"]))
-    names = {m["id"] for m in (models or {}).get("data", [])} if status == 200 else set()
+    names = {m["id"] for m in models.get("data", [])} if status == 200 else set()
     check("alias llm và embed", {"llm", "embed"} <= names, str(sorted(names)))
     key = ENV["PIPELINE_EMBED_API_KEY"]
     status, info0, _ = http("GET", f"{LITELLM}/key/info", headers=bearer(key))
@@ -150,7 +151,9 @@ def cp1():
     check("POST /v1/embeddings model embed -> 384 chiều (virtual key pipeline)", dim == 384, f"HTTP {status}, {dim} chiều")
     time.sleep(3)  # spend ghi bất đồng bộ
     status, info1, _ = http("GET", f"{LITELLM}/key/info", headers=bearer(key))
-    spend = lambda d: (d or {}).get("info", d or {}).get("spend")  # noqa: E731
+    def spend(data):
+        data = data if isinstance(data, dict) else {}
+        return data.get("info", data).get("spend")
     check("embedding được ghi spend log cho key", status == 200 and spend(info1) is not None,
           f"spend {spend(info0)} -> {spend(info1)} USD (embed giá 0)")
     status, metrics, _ = http("GET", f"{LITELLM}/metrics/", raw=True)
