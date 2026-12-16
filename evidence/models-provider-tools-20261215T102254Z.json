@@ -1,0 +1,27 @@
+{
+  "time_utc": "2026-12-15T10:22:36.104930+00:00",
+  "scope": "direct-provider-function-protocol-probe",
+  "gateway_verified": false,
+  "synthetic_tool_result": true,
+  "max_tokens_per_request": 32,
+  "passed": true,
+  "last_http_status": 200,
+  "tool_name": "describe_dataset",
+  "final_answer_nonempty": true,
+  "finish_reason": "stop",
+  "requests_usage": [
+    {
+      "prompt_tokens": 74,
+      "completion_tokens": 6,
+      "total_tokens": 80,
+      "cost": 1.47e-05
+    },
+    {
+      "prompt_tokens": 64,
+      "completion_tokens": 13,
+      "total_tokens": 77,
+      "cost": 1.74e-05
+    }
+  ],
+  "sum_reported_cost_usd": 3.21e-05
+}

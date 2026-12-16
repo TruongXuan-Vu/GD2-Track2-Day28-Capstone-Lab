@@ -1,0 +1,39 @@
+{
+  "recorded_utc": "2026-12-15T10:25:24.016349+00:00",
+  "scope": "summary of observations in this session; not a successful end-to-end run",
+  "docker_info_observed": {
+    "engine_version": "29.9.3",
+    "desktop_version": "4.99.0",
+    "architecture": "x86_64",
+    "cpus": 8,
+    "memory_bytes": 3963269120
+  },
+  "user_selected_backend": "onnx-cpu-int8",
+  "onnx_artifact": "onnx/model_quint8_avx2.onnx",
+  "onnx_artifact_bytes_from_huggingface_metadata": 118453870,
+  "weights_complete": false,
+  "download_observation": "Small config files downloaded; artifact connections encountered DNS/ReadTimeout. Both HTTP and Xet transports attempted.",
+  "docker_build_observation": "Python base metadata resolved; several layer downloads still incomplete after more than 450 seconds. Build stopped on user pause.",
+  "gateway_verified": false,
+  "embeddings_live_verified": false,
+  "offline_tests": {
+    "passed": 18,
+    "failed": 0,
+    "evidence": "evidence/models-light-offline.txt"
+  },
+  "provider_evidence": [
+    "evidence/models-provider-probe-20261215T100553Z.json",
+    "evidence/models-provider-tools-20261215T101830Z.json",
+    "evidence/models-provider-tools-20261215T102100Z.json",
+    "evidence/models-provider-tools-20261215T102254Z.json",
+    "evidence/models-provider-latest-20261215T102627Z.json"
+  ],
+  "billing_observation": "Earlier keys rejected a 512-token tool request with HTTP 402. Latest replacement key passed chat and a 512-token function roundtrip with HTTP 200.",
+  "final_state": "User paused full live work; task downloads/builds stopped. Later key replacement was separately validated successfully. Gateway/embedding still unverified due incomplete downloads.",
+  "latest_key_probe": {
+    "passed": true,
+    "short_chat": true,
+    "tool_roundtrip_512_tokens": true,
+    "evidence": "evidence/models-provider-latest-20261215T102627Z.json"
+  }
+}

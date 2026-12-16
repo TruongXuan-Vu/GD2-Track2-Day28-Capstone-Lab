@@ -1,0 +1,10 @@
+# verify_data.py cp1 — chạy lúc 2026-12-15T15:23:21+00:00
+## CP1 · phần vùng 5: Postgres, kho S3 (RustFS), Qdrant
+[PASS] postgres pg_isready
+[PASS] extension vector
+[PASS] wal_level=logical
+[PASS] kho S3 có 3 bucket lake/artifacts/langfuse | ['artifacts', 'lake', 'langfuse']
+[PASS] Qdrant từ chối khi thiếu api-key | HTTP 401
+[PASS] Qdrant nhận khi có api-key | HTTP 200
+
+KẾT QUẢ: ĐẠT

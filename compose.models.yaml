@@ -1,0 +1,68 @@
+name: vin-day28
+
+services:
+  vllm-embedding:
+    image: vllm/vllm-openai-cpu:v0.35.0
+    platform: linux/amd64
+    command:
+      - --model
+      - /models/minilm
+      - --runner
+      - pooling
+      - --served-model-name
+      - embed
+      - --max-model-len
+      - "512"
+      - --dtype
+      - float32
+      - --enforce-eager
+      - --disable-log-requests
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_HOME: /tmp/huggingface
+      OMP_NUM_THREADS: "4"
+    volumes:
+      - ./models/minilm:/models/minilm:ro
+    networks: [models]
+    mem_limit: 5g
+    shm_size: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 120s
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0
+    command: [--config, /app/config.yaml, --port, "4000", --host, "0.0.0.0"]
+    env_file: [.llm.env]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Run python scripts/models.py init}
+      DATABASE_URL: ${LITELLM_DATABASE_URL:-postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/litellm}
+      STORE_MODEL_IN_DB: "False"
+      LITELLM_LOG: ERROR
+    volumes:
+      - ./config/litellm/models.yaml:/app/config.yaml:ro
+    ports: ["127.0.0.1:28108:4000"]
+    networks: [models, core-net, agents-net, obs-net]
+    mem_limit: 2g
+    restart: unless-stopped
+    depends_on:
+      vllm-embedding:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=5)"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+networks:
+  models:
+    internal: true
+  core-net: {}
+  agents-net: {}
+  obs-net: {}

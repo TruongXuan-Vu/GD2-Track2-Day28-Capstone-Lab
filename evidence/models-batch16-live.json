@@ -1,0 +1,9 @@
+{
+  "time_utc": "2026-12-15T13:33:13.471443+00:00",
+  "scope": "section-3-gateway-embedding-batch",
+  "synthetic_input": true,
+  "rows": 16,
+  "dimensions": 384,
+  "seconds": 0.5,
+  "passed": true
+}

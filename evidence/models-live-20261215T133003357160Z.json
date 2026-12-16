@@ -1,0 +1,40 @@
+{
+  "time_utc": "2026-12-15T13:30:03.357160+00:00",
+  "scope": "section-3-live-models",
+  "checks": [
+    "gateway_liveness",
+    "invalid_key_401",
+    "model_aliases",
+    "pipeline_embedding_384",
+    "mcp-knowledge_embedding_384",
+    "vietnamese_and_english_semantic_retrieval_probe",
+    "pipeline_chat_denied",
+    "mcp-knowledge_chat_denied",
+    "agent-api_chat_nonempty",
+    "research-agent_chat_nonempty",
+    "function_call_roundtrip_protocol_probe",
+    "prometheus_metrics"
+  ],
+  "passed": 12,
+  "seconds": 14.297,
+  "semantic_probe": {
+    "synthetic_texts": true,
+    "languages": [
+      "vi",
+      "en"
+    ],
+    "cosine_scores": [
+      [
+        0.708791,
+        0.160512,
+        0.181198
+      ],
+      [
+        0.733224,
+        0.099864,
+        0.163484
+      ]
+    ]
+  },
+  "note": "Real gateway/provider checks; synthetic tool result only for protocol probe. Not full CP1 or acceptance suite."
+}

@@ -1,0 +1,263 @@
+# Phần Dữ liệu (vùng 5). Platform mở rộng thêm service của các vùng khác.
+# Profile: core = postgres, kafka, minio, qdrant ; data = core + connect, register-cdc, pipeline, airflow.
+name: vin-day28
+
+x-airflow: &airflow
+  image: apache/airflow:2.11.1-python3.11
+  restart: unless-stopped
+  profiles: ["data"]
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?}@postgres:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"  # mặc định DAG mới bị pause -> make up từ máy trống không chạy
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "True"
+    AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "10"
+    AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session  # script tự kiểm đọc trạng thái task
+    AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+    PIPELINE_URL: http://pipeline:8000
+    PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags:ro
+  networks: [core-net]
+  depends_on:
+    postgres: {condition: service_healthy}
+
+services:
+  postgres:
+    restart: unless-stopped
+    image: pgvector/pgvector:0.8.7-pg16  # cùng bản ghim với compose.models.light.yaml (vùng 3)
+    profiles: ["core", "data"]
+    command: [postgres, -c, wal_level=logical, -c, max_replication_slots=4, -c, max_wal_senders=4]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?thiếu PG_ADMIN_PASSWORD trong .env}
+      POSTGRES_DB: capstone
+      CDC_PASSWORD: ${CDC_PASSWORD:?}
+      INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD:?}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?}
+      LITELLM_DB_PASSWORD: ${LITELLM_DB_PASSWORD:?}
+      LANGFUSE_DB_PASSWORD: ${LANGFUSE_DB_PASSWORD:?}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    networks: [core-net]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d capstone"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  seed-data:  # chạy một lần: nạp dữ liệu mẫu nếu crm.accounts rỗng
+    build: ./services/pipeline
+    profiles: ["core", "data"]
+    command: ["python", "/seed/load_seed.py"]
+    mem_limit: 256m
+    environment:
+      DATA_SEED: ${DATA_SEED:-28}
+      PG_DSN: host=postgres dbname=capstone user=postgres password=${PG_ADMIN_PASSWORD:?}
+    volumes:
+      - ./data:/seed:ro
+    networks: [core-net]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+
+  kafka:
+    restart: unless-stopped
+    image: apache/kafka:3.9.1
+    profiles: ["core", "data"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # 1 node: mọi topic nội bộ phải có replication factor 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    networks: [core-net]
+    mem_limit: 1200m
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  # Kho S3 cho lakehouse. MinIO đã ngừng phát hành image cộng đồng (không còn trên Docker Hub/quay.io),
+  # nên dùng RustFS (S3-compatible, cùng cổng 9000/9001). Giữ tên service "minio" để các vùng khác trỏ http://minio:9000.
+  minio:
+    restart: unless-stopped
+    image: rustfs/rustfs:1.0.7
+    profiles: ["core", "data"]
+    environment:
+      RUSTFS_ACCESS_KEY: lakeadmin
+      RUSTFS_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - miniodata:/data
+    ports:
+      - 127.0.0.1:28103:9000
+      - 127.0.0.1:28104:9001
+    networks: [core-net]
+    mem_limit: 800m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio-init:  # chạy một lần: tạo 3 bucket; PUT bucket đã có vẫn trả 200 nên chạy lại không lỗi
+    image: rustfs/rustfs:1.0.7
+    profiles: ["core", "data"]
+    mem_limit: 128m
+    entrypoint: ["sh", "-c", "for b in lake artifacts langfuse; do curl -fsS --aws-sigv4 aws:amz:us-east-1:s3 --user \"lakeadmin:$$S3_SECRET\" -X PUT http://minio:9000/$$b && echo \"bucket $$b ok\" || exit 1; done"]
+    environment:
+      S3_SECRET: ${MINIO_ROOT_PASSWORD:?}
+    networks: [core-net]
+    depends_on:
+      minio: {condition: service_healthy}
+    restart: "no"
+
+  qdrant:
+    restart: unless-stopped
+    image: qdrant/qdrant:v1.20.3
+    profiles: ["core", "data"]
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?}
+    volumes:
+      - qdrantdata:/qdrant/storage
+    ports:
+      - 127.0.0.1:28107:6333
+    networks: [core-net]
+    mem_limit: 1g
+    healthcheck:  # image không có curl: dùng /dev/tcp của bash; /readyz không cần api-key
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  connect:
+    restart: unless-stopped
+    image: quay.io/debezium/connect:3.2.0.Final
+    profiles: ["data"]
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: vin-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      HEAP_OPTS: -Xms256m -Xmx768m
+      # Mật khẩu cdc đọc từ biến môi trường (${env:CDC_PASSWORD}) -> không nằm trong cấu hình connector hay log
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      CDC_PASSWORD: ${CDC_PASSWORD:?}
+    ports:
+      - 127.0.0.1:28115:8083
+    networks: [core-net]
+    mem_limit: 1300m
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/connectors"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  register-cdc:  # chạy một lần; PUT .../config là idempotent (POST lần 2 sẽ lỗi 409)
+    image: quay.io/debezium/connect:3.2.0.Final
+    profiles: ["data"]
+    mem_limit: 128m
+    entrypoint: ["bash", "-c", "curl -fsS -X PUT -H 'Content-Type: application/json' --data @/register/vin-cdc.json http://connect:8083/connectors/vin-cdc/config && echo"]
+    volumes:
+      - ./infra/debezium:/register:ro
+    networks: [core-net]
+    depends_on:
+      connect: {condition: service_healthy}
+      seed-data: {condition: service_completed_successfully}  # snapshot ban đầu phải chứa dữ liệu mẫu
+    restart: "no"
+
+  pipeline:
+    restart: unless-stopped
+    build: ./services/pipeline
+    profiles: ["data"]
+    environment:
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN:?}
+      KAFKA_BOOTSTRAP: kafka:9092
+      PG_DSN: host=postgres dbname=capstone user=ingest password=${INGEST_DB_PASSWORD:?}
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: lakeadmin
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?}
+      LAKE_BUCKET: lake
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?}
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-http://litellm:4000/v1}
+      EMBED_API_KEY: ${PIPELINE_LLM_KEY:-}
+      DOCS_PATH: /data/documents/documents.json
+    volumes:
+      - ./data/documents:/data/documents:ro
+    ports:
+      - 127.0.0.1:28116:8000
+    networks: [core-net]
+    mem_limit: 2g
+    depends_on:
+      kafka: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  airflow:
+    <<: *airflow
+    command: ["bash", "-c", "airflow db migrate && (airflow users create -u admin -p \"$$AIRFLOW_ADMIN_PASSWORD\" -r Admin -f Admin -l Day28 -e admin@example.invalid >/dev/null 2>&1 || true) && exec airflow webserver"]
+    ports:
+      - 127.0.0.1:28102:8080
+    mem_limit: 1800m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: ["bash", "-c", "until airflow db check-migrations -t 5 >/dev/null 2>&1; do sleep 3; done; exec airflow scheduler"]
+    mem_limit: 1800m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8974/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+volumes:
+  pgdata:
+  kafkadata:
+  miniodata:
+  qdrantdata:
+
+networks:
+  core-net:

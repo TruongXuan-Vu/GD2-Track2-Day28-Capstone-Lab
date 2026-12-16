@@ -1,0 +1,8 @@
+# Khôi phục sau OffsetReset trên lakehouse thật (RustFS), 2026-12-15
+trước: gold_version 9, bronze_offsets {'vin.crm.accounts': 222, 'vin.erp.orders': 2011, 'vin.erp.credit_requests': 299}
+$ docker compose exec pipeline python -m app.cli reset-bronze
+đã xóa bronze/cdc và quarantine/bronze_cdc; lượt DAG sau nạp lại từ offset 0
+bronze sau reset: None
+sau ~100 s (DAG theo lịch): bronze rows 2536 (nạp lại toàn bộ từ offset 0)
+gold_version 10: thay đổi duy nhất là C-1001 credit 50000000 -> 60000000 = sự kiện nguồn thật offset 223 (op=u, bước trả lại giá trị của verify cp3), không do reset
+unit test: test_reset_bronze_recovers_without_new_gold_version (cùng dữ liệu -> gold_version không đổi) ĐẠT
