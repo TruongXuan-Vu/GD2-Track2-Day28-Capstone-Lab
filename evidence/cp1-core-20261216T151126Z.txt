@@ -1,0 +1,15 @@
+# cp1 · core — 2026-12-16T15:11:26+00:00 (key LLM: không)
+## CP1 · phần vùng 5: Postgres, kho S3 (RustFS), Qdrant
+[PASS] postgres pg_isready
+[PASS] extension vector
+[PASS] wal_level=logical
+[PASS] kho S3 có 3 bucket lake/artifacts/langfuse | ['artifacts', 'lake', 'langfuse']
+[PASS] Qdrant từ chối khi thiếu api-key | HTTP 401
+[PASS] Qdrant nhận khi có api-key | HTTP 200
+[PASS] mọi service có mem_limit, cổng 127.0.0.1 trong 28101-28116, có healthcheck
+[FAIL] LiteLLM /health/liveliness | HTTP 0
+[FAIL] LiteLLM key sai -> 401 | HTTP 0
+[FAIL] alias llm và embed | []
+[FAIL] POST /v1/embeddings model embed -> 384 chiều (virtual key pipeline) | HTTP 0, 0 chiều
+[FAIL] cp1 chạy hết | AttributeError: 'str' object has no attribute 'get'
+KẾT QUẢ cp1: RỚT: LiteLLM /health/liveliness; LiteLLM key sai -> 401; alias llm và embed; POST /v1/embeddings model embed -> 384 chiều (virtual key pipeline); cp1 chạy hết

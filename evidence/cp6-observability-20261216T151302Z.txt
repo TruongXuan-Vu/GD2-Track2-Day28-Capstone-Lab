@@ -1,0 +1,10 @@
+# cp6 · observability — 2026-12-16T15:13:02+00:00 (key LLM: không)
+[FAIL] Prometheus 10/10 target up | 9/10 up, down=['litellm']
+[PASS] SLO rule nạp (alert + recording) | 5 alert, 2 recording
+[FAIL] không alert nào bắn khi hệ thống bình thường | ['ScrapeDown']
+[PASS] Grafana dashboard >= 12 panel | 14 panel
+[PASS] Langfuse /api/public/health | HTTP 200
+[PASS] khóa dự án Langfuse khởi tạo sẵn dùng được | HTTP 200
+[SKIPPED] trace agent-chat/LiteLLM trong Langfuse | thiếu key LLM trong .llm.env
+[INFO] thử alert ScrapeDown: python scripts/verify.py cp6 --chaos
+KẾT QUẢ cp6: RỚT: Prometheus 10/10 target up; không alert nào bắn khi hệ thống bình thường

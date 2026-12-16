@@ -1,0 +1,11 @@
+# cp6 · observability — 2026-12-16T15:48:47+00:00 (key LLM: không)
+[PASS] Prometheus 10/10 target up | 10/10 up, down=[]
+[PASS] SLO rule nạp (alert + recording) | 5 alert, 2 recording
+[PASS] không alert nào bắn khi hệ thống bình thường | []
+[PASS] Grafana dashboard >= 12 panel | 14 panel
+[PASS] Langfuse /api/public/health | HTTP 200
+[PASS] khóa dự án Langfuse khởi tạo sẵn dùng được | HTTP 200
+[SKIPPED] trace agent-chat/LiteLLM trong Langfuse | thiếu key LLM trong .llm.env
+[PASS] tắt pipeline -> ScrapeDown firing | {'AgentAvailabilityLow': 'inactive', 'AgentLatencyP95High': 'inactive', 'PipelineStalled': 'inactive', 'PipelineErrors': 'inactive', 'ScrapeDown': 'firing'}
+[PASS] bật lại pipeline -> ScrapeDown hết | {'AgentAvailabilityLow': 'inactive', 'AgentLatencyP95High': 'inactive', 'PipelineStalled': 'inactive', 'PipelineErrors': 'inactive', 'ScrapeDown': 'inactive'}
+KẾT QUẢ cp6: ĐẠT

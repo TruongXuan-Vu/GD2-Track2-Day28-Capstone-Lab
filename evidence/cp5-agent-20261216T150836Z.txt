@@ -1,0 +1,7 @@
+# cp5 · agent — 2026-12-16T15:08:36+00:00 (key LLM: không)
+[PASS] sandbox tính tổng 1..100 = 5050 | runtime=runc
+[PASS] sandbox gọi mạng -> lỗi thật | /lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protoco
+[PASS] GET /sandbox/probe báo runtime | {'kernel': '6.18.58.1-microsoft-standard-WSL2', 'runtime': 'runc'}
+[SKIPPED] nhớ hội thoại sau restart agent-api và các case chat (chạy make test) | thiếu key LLM trong .llm.env
+KẾT QUẢ cp5: ĐẠT
