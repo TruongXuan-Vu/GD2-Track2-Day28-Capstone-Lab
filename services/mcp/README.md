@@ -78,7 +78,7 @@ dưới dạng MCP tool error có nguyên văn thông điệp tiếng Việt đ�
 | `JWT_SECRET`, `JWT_ISSUER` | cả 3 | Ký/verify JWT (`JWT_ISSUER` mặc định `vin-day28`) |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `MCP_DB_USER`, `APP_DB_PASSWORD` | data, actions | Kết nối Postgres; mặc định `postgres:5432/capstone`, user `agent_app`. Có thể dùng `MCP_DB_DSN` để ghi đè toàn bộ |
 | `PIPELINE_URL`, `PIPELINE_TOKEN` | data | Base URL nội bộ của pipeline (mặc định `http://pipeline:8000`) và bearer token |
-| `LITELLM_URL`, `LITELLM_API_KEY` (hoặc `MCP_EMBED_API_KEY` / `LITELLM_MASTER_KEY`) | knowledge | Gọi alias `embed` |
+| `LITELLM_URL`, `LITELLM_API_KEY` (compose truyền `KNOWLEDGE_EMBED_API_KEY`, chỉ alias `embed`) | knowledge | Gọi alias `embed` |
 | `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION`, `EMBED_MODEL`, `EMBED_DIM` | knowledge | Mặc định `http://qdrant:6333`, `docs`, `embed`, `384` |
 
 `LITELLM_API_KEY` nên là virtual key riêng của `mcp-knowledge` (chi phí embed = 0).

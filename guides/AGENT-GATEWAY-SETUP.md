@@ -1,6 +1,6 @@
 # Triển khai cụm Agent và Cổng AI
 
-Hướng dẫn này bắt đầu từ stack dev đã có PostgreSQL, LiteLLM và alias `llm`. Phần chạy thử dùng Docker Desktop và PowerShell tại thư mục gốc repo.
+Toàn hệ thống chạy bằng `make up` (xem [README](../README.md)): cấu hình compose gộp trong `scripts/stack.py`, một config LiteLLM duy nhất `config/litellm/config.yaml`, virtual key và quyền MCP do `scripts/models.py keys` cấp. Tài liệu này giải thích thiết kế phần Agent và Cổng AI; các lệnh `@stack` PowerShell của stack dev cũ đã thay bằng `make up`.
 
 | Thứ tự | Việc cần xong | Mốc tự kiểm |
 |---|---|---|
@@ -12,18 +12,13 @@ Hướng dẫn này bắt đầu từ stack dev đã có PostgreSQL, LiteLLM và
 
 ## 1. Chạy các service đã triển khai
 
-Mã nằm trong [agent_stack/day28](../agent_stack/day28). Overlay [compose.agent-stack.yaml](../compose.agent-stack.yaml) dùng lại stack LiteLLM dev và tạo DB `agent` trên PostgreSQL hiện có. Tác vụ init chỉ tạo role và database khi thiếu. Nó không xóa volume.
+Mã nằm trong [agent_stack/day28](../agent_stack/day28), service trong [compose.agent-stack.yaml](../compose.agent-stack.yaml). Job `init-agent-db` (superuser, idempotent) kiểm lại DB `agent` và role `agent_state` mà Postgres init đã tạo. Key Agent/Research được sinh trong `.env` và đăng ký vào LiteLLM tự động.
 
-Trước khi chạy, điền model và key nhà cung cấp vào `.llm.env`. Điền các biến phát triển theo [.env.example](../.env.example) vào `.env`, bao gồm virtual key Agent và Research đã phát từ LiteLLM. Để bắt đầu từ máy mới, chạy Compose dev trước rồi tạo hai virtual key bằng `POST /key/generate` với `models=["llm"]`. Sinh mỗi mật khẩu và bearer nội bộ riêng. Giữ `.env` và `.llm.env` ngoài Git.
-
-```powershell
-$stack = @('-f', 'compose.agent-dev.yaml', '-f', 'compose.agent-stack.yaml')
-docker compose @stack build agent-api
-docker pull python:3.12-slim
-docker compose @stack up -d --no-build --pull never --wait
-docker compose @stack ps
-Invoke-RestMethod 'http://127.0.0.1:28101/health'
-Invoke-RestMethod 'http://127.0.0.1:28111/.well-known/agent-card.json'
+```bash
+make up                     # hoặc: python scripts/stack.py up
+make status
+curl http://127.0.0.1:28101/health
+curl http://127.0.0.1:28111/.well-known/agent-card.json
 ```
 
 Chỉ sandbox-runner giữ Docker socket. Mã Python được chạy trong container tạm riêng. Giữ runner trong mạng nội bộ trên máy lab, với cổng host dành cho Agent và Research theo đặc tả.
@@ -60,8 +55,8 @@ $result.tool_calls
 
 ## 2. Hoàn thành phần Gateway của CP1
 
-1. Khi cụm mô hình đã có endpoint embedding, đặt `EMBED_API_BASE` nếu endpoint khác mặc định. Để chạy vLLM local, chuẩn bị model 384 chiều tại `models/embedding` rồi ghép thêm [compose.embedding.yaml](../compose.embedding.yaml).
-2. Alias đã được khai báo trong [litellm/config.integrations.yaml](../litellm/config.integrations.yaml). Dưới đây là dạng cấu hình tương đương khi dùng cổng nội bộ `8000`.
+1. Embedding chạy trong service `vllm-embedding` (vLLM, hoặc ONNX khi `EMBED_PROFILE=light`), chỉ LiteLLM tới được qua mạng nội bộ `models`.
+2. Alias khai báo trong [config/litellm/config.yaml](../config/litellm/config.yaml). Dạng tương đương:
 
    ```yaml
      - model_name: embed
@@ -74,8 +69,8 @@ $result.tool_calls
          output_cost_per_token: 0
    ```
 
-3. Dùng lệnh cấp quyền ở bước CP4 để tạo virtual key riêng cho pipeline và MCP knowledge. Gọi `POST /v1/embeddings` với `{"model":"embed","input":["kiểm tra"]}`, đếm số phần tử của `data[0].embedding`.
-4. Kiểm `GET /metrics/` trên LiteLLM với bearer quản trị lấy từ `LITELLM_MASTER_KEY` trong `.env`. Stack hiện tại trả `401` khi gọi thiếu key hoặc dùng virtual key của Agent. Chỉ ghi số metric `litellm_*` hoặc kết quả HTTP vào bằng chứng CP1. [Xác thực metrics LiteLLM](https://docs.litellm.ai/docs/proxy/prometheus#authentication-on-metrics-endpoint)
+3. Key riêng cho pipeline (`PIPELINE_EMBED_API_KEY`) và MCP knowledge (`KNOWLEDGE_EMBED_API_KEY`) chỉ dùng alias `embed`. Gọi `POST /v1/embeddings` với `{"model":"embed","input":["kiểm tra"]}`, đếm số phần tử của `data[0].embedding`.
+4. Kiểm `GET /metrics/` trên LiteLLM (Prometheus scrape không cần key). `make verify` (CP1) kiểm tự động các mục này. [Xác thực metrics LiteLLM](https://docs.litellm.ai/docs/proxy/prometheus#authentication-on-metrics-endpoint)
 
 **Đạt phần Gateway** khi `llm` trả lời bằng virtual key, key sai bị `401`, và `embed` trả đúng 384 phần tử. [CP1](PHASES.md#cp1--core) · [Kiến trúc embedding](../docs/ARCHITECTURE.md#embedding-serving)
 
@@ -86,7 +81,7 @@ $result.tool_calls
 Trước khi nối MCP, thử một yêu cầu Chat Completions qua alias `llm` với schema `tools` của một hàm chỉ đọc và `tool_choice` trỏ tới hàm đó. Kiểm phản hồi có `choices[0].message.tool_calls` và tên hàm đúng. Bước này phân biệt việc nhà cung cấp trả lời chat với khả năng gọi công cụ mà Agent cần. [Định dạng tool calling](https://developers.openai.com/api/docs/guides/function-calling)
 
 1. Chốt với nhóm MCP địa chỉ nội bộ, tên tool, quy tắc trả lỗi và cách truyền JWT. Ví dụ dưới đây giả định các server nghe cổng `8000` bên trong container. Dùng host port trong bảng service khi gọi từ Windows.
-2. Cấu hình có sẵn trong [compose.agent-integrations.yaml](../compose.agent-integrations.yaml). Hợp nhất nó vào stack khi ba MCP server có thể truy cập qua mạng Compose. Đặt `MCP_DATA_URL`, `MCP_KNOWLEDGE_URL` và `MCP_ACTIONS_URL` nếu địa chỉ thực tế khác ví dụ sau.
+2. `mcp_servers` nằm trong [config/litellm/config.yaml](../config/litellm/config.yaml), kèm `require_key_mcp_access_defined: true`:
 
    ```yaml
    mcp_servers:
@@ -101,14 +96,7 @@ Trước khi nối MCP, thử một yêu cầu Chat Completions qua alias `llm` 
        url: http://mcp-actions:8000/mcp
    ```
 
-3. Áp overlay rồi dùng script cấp quyền đúng phạm vi cho Agent và Research.
-
-   ```powershell
-   docker compose @stack -f compose.agent-integrations.yaml up -d --no-build --wait
-   powershell -ExecutionPolicy Bypass -File agent_stack/configure-gateway.ps1
-   ```
-
-   Với vLLM local, thêm `-f compose.embedding.yaml` trước `up`. Script cấp quyền cho Agent tới ba MCP server, giới hạn Research ở `mcp_knowledge` và sinh hai key chỉ dùng alias `embed`. Thử `initialize`, `tools/list` rồi `tools/call` với một tool chỉ đọc. Gửi `x-litellm-api-key: Bearer <virtual-key>` và JWT trong `x-mcp-mcp_data-authorization: Bearer <JWT>` hoặc header tương ứng với từng alias.
+3. `make up` gọi `scripts/models.py keys` sau khi LiteLLM healthy. Script cấp quyền cho Agent tới ba MCP server, giới hạn Research ở `mcp_knowledge` và sinh hai key chỉ dùng alias `embed`. Thử `initialize`, `tools/list` rồi `tools/call` với một tool chỉ đọc. Gửi `x-litellm-api-key: Bearer <virtual-key>` và JWT trong `x-mcp-mcp_data-authorization: Bearer <JWT>` hoặc header tương ứng với từng alias.
 4. Dùng MCP SDK hoặc `langchain-mcp-adapters` để đưa tool vào Agent. Backend kiểm vai trò trước khi gọi và MCP server xác minh lại JWT. Với lời gọi bị chặn, ghi tên tool vào `denied_tools`. Trả `read_erp`, `search_documents` và các tên ngắn theo API.
 5. Thêm `POST /tools/call` để bộ test đối chiếu dữ liệu. Tool thiếu quyền trả `403`, tool lạ trả `404`. Mọi đường dẫn gọi công cụ đều dùng cùng điều kiện kiểm tra duyệt trước khi ghi ERP.
 
@@ -136,9 +124,9 @@ Trước khi nối MCP, thử một yêu cầu Chat Completions qua alias `llm` 
 
 1. Bọc `create_credit_request` trong luồng duyệt. Kiểm mã khách, lý do và số tiền theo API trước khi `interrupt`. `/chat` trả `approval_required` kèm nội dung cần duyệt.
 2. `POST /chat/resume` tiếp tục checkpoint của cùng thread, chỉ cấp quyền analyst/admin. Khi `approve=true`, gắn bằng chứng duyệt với đúng yêu cầu rồi gọi `mcp-actions`. Chốt với người viết MCP cách xác minh bằng chứng này tại service ghi, kể cả khi công cụ được gọi qua `/tools/call`. Tạo `idempotency_key` ổn định theo ý định.
-3. Kiểm theo thứ tự `đề xuất → 0 dòng → viewer duyệt bị 403 → analyst duyệt → 1 dòng submitted → gửi lại cùng yêu cầu vẫn 1 dòng`. Chạy một yêu cầu khác rồi từ chối để xác nhận vẫn 0 dòng cho yêu cầu đó. Kiểm thử giả lập bằng `Get-Content -Raw agent_stack/tests/approval_smoke.py | docker compose @stack exec -T agent-api python -`.
+3. Kiểm theo thứ tự `đề xuất → 0 dòng → viewer duyệt bị 403 → analyst duyệt → 1 dòng submitted → gửi lại cùng yêu cầu vẫn 1 dòng`. Chạy một yêu cầu khác rồi từ chối để xác nhận vẫn 0 dòng cho yêu cầu đó. Kiểm thử giả lập bằng `docker compose -p vin-day28 exec -T agent-api python - < agent_stack/tests/approval_smoke.py`; luồng thật nằm trong case 4 của `make test`.
 
-Gateway chuyển chứng nhận duyệt trong header `X-Approval-Token` tới MCP Actions. Trước khi bật ghi thật, MCP Actions cần xác minh JWT người dùng và chứng nhận bằng `APPROVAL_SECRET` riêng. Helper `verify_approval` kiểm issuer, audience, hạn, thao tác, subject và toàn bộ tham số. Xác minh ngay trước bước INSERT và để ràng buộc UNIQUE của ERP bảo đảm idempotency. LangGraph chạy lại node từ đầu khi resume. Đặt thao tác ghi sau `interrupt` và bảo đảm phía ERP xử lý cùng idempotency key một cách nhất quán. [Hợp đồng thao tác ghi](../docs/API-SPEC.md) · [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
+Gateway chuyển chứng nhận duyệt trong header `X-Approval-Token` tới MCP Actions. **Hiện trạng:** MCP Actions chưa xác minh chứng nhận này (xem REPORT, mục rủi ro); để chặn ghi không qua duyệt, MCP Actions cần xác minh JWT người dùng và chứng nhận bằng `APPROVAL_SECRET` riêng. Helper `verify_approval` kiểm issuer, audience, hạn, thao tác, subject và toàn bộ tham số. Xác minh ngay trước bước INSERT và để ràng buộc UNIQUE của ERP bảo đảm idempotency. LangGraph chạy lại node từ đầu khi resume. Đặt thao tác ghi sau `interrupt` và bảo đảm phía ERP xử lý cùng idempotency key một cách nhất quán. [Hợp đồng thao tác ghi](../docs/API-SPEC.md) · [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
 
 ### Sandbox
 
@@ -151,8 +139,8 @@ Gateway chuyển chứng nhận duyệt trong header `X-Approval-Token` tới MC
 ## 5. Ghép Compose chung và thu bằng chứng
 
 - Mở `/metrics` cho các service mình phụ trách theo cấu hình scrape của nhóm. LiteLLM dùng `/metrics/`. Chốt với người phụ trách Prometheus cách cấp bearer riêng cho scrape và kiểm nó trả `200`, giữ thông tin xác thực trong cấu hình local của nhóm. Với Agent, thêm `day28_agent_chats_total`, `day28_agent_chat_seconds` và `day28_agent_tool_denied_total`. Research và sandbox dùng các tên metric tương ứng trong API spec.
-- Đặt `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY` và `LANGFUSE_SECRET_KEY` để Agent xuất trace `agent-chat` theo session `<user>:<thread>` và span tool. Để nối cả gateway, cấp cùng khóa cho LiteLLM và thêm callback Langfuse theo phiên bản mình chạy. Giữ dữ liệu xác thực ngoài log và trace.
-- Trong Compose chung, dùng đúng DB và mạng của nhóm. Bỏ tác vụ `init-agent-db` dành cho dev khi Platform đã tạo DB `agent` và role `agent_state`, rồi trỏ `AGENT_DB_DSN` vào DB đó. Dừng stack dev bằng cùng các file `-f` để nhường `28101` và `28108`. Cấp lại virtual key trên PostgreSQL chung nếu LiteLLM dùng DB khác stack dev.
+- `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` (sinh sẵn trong `.env`) và URL `http://langfuse-web:3000` được compose truyền vào để Agent xuất trace `agent-chat` theo session `<user>:<thread>` và span tool. Để nối cả gateway, cấp cùng khóa cho LiteLLM và thêm callback Langfuse theo phiên bản mình chạy. Giữ dữ liệu xác thực ngoài log và trace.
+- Compose chung dùng Postgres của nhóm (DB `agent`, role `agent_state`); `init-agent-db` chỉ kiểm lại, idempotent.
 - Ghi bằng chứng CP1, CP4, CP5 vào `evidence/`. Giữ kết quả nhớ sau restart, viewer bị từ chối, duyệt và retry không trùng, sandbox, A2A và prompt injection. Đối chiếu thao tác ghi bằng SQL hoặc công cụ đọc độc lập.
 
 [Metric bắt buộc](../docs/API-SPEC.md#metrics-bắt-buộc-tên-cố-định-nhóm-có-thể-thêm) · [Các checkpoint](PHASES.md) · [Bộ test chấp nhận](../tests/ACCEPTANCE.md)
